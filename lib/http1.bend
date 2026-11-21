@@ -18,6 +18,11 @@
 # socket, so a caller that owns its transport drives the same core.
 # The core (./http.bend) owns the types and the shared leaves.
 #
+# The convenience layer (TASK-083) rides the named entries: fetch* reads
+# the URL with the core reader and the scheme picks the transport; the
+# _insecure marker only turns the chain check off. request* is the TLS
+# pair with the core 400 gate before the dial.
+#
 # Callee above caller; match scrutinees are params or pattern-bound vars;
 # self-recursion only, and @unsafe keeps the fuel-bounded loops.
 #
@@ -2030,6 +2035,139 @@ def client.on_insecure(+host: String, +port: U32, reqs: List<&2, HTTP.Request>) 
   do IO<Result<&1, &1, U32 & String, List<&2, HTTP.Response>>>:
     conn : Result<&1, &1, U32 & String, Socket> <- client.connect_insecure(host, port)
     client.on.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, conn, host, port, reqs)
+
+# The convenience layer (TASK-083): the H1 twins of the H2 families, over
+# the named entries above. request[_bytes][_insecure] is the TLS pair: the
+# bare name verifies the chain and _insecure does not, with the core
+# validator refusing a bad request with 400 before the dial.
+# fetch[_bytes][_insecure] reads the URL with the core reader. The scheme
+# picks the transport: https walks the TLS dial by flag, http walks the
+# TCP of client.once with the flag idle. The marker only turns the chain
+# check off, never the transport (the house rule the wsm module records).
+# ---------------------------------------------------------------------
+
+# One buffered request over TLS by flag: the bare dial verifies, the
+# insecure dial does not. The TCP dial stays on client.once.
+def client.exch_once(+host: String, +port: U32, req: HTTP.Request, +insecure: Bool) -> IO(Result<&1, &1, U32 & String, HTTP.Response>):
+  match insecure:
+    case True{}:
+      client.once_insecure(host, port, req)
+    case False{}:
+      client.once_secure(host, port, req)
+
+# request: any method with a String body; answers the response body as
+# String. request_bytes takes raw bytes in and answers raw bytes. Both
+# gate the request through the core validator and refuse a bad request
+# with 400 before the dial, like the H2 twin does.
+def request.go(+host: String, +port: U32, +path: String, +method: String, +hs: List<&2, HTTP.Hdr>, +body: String, +insecure: Bool) ->
+  IO(Result<&1, &1, U32 & String, String>):
+  do IO<Result<&1, &1, U32 & String, String>>:
+    r : Result<&1, &1, U32 & String, HTTP.Response> <- client.exch_once(host, port, HTTP.Request{method, path, hs, HTTP.x_utf8_encode(body)}, insecure)
+    IO.pure(Result<&1, &1, U32 & String, String>, HTTP.x_resp_text(r))
+
+def request.fit(+host: String, +port: U32, +path: String, +method: String, +hs: List<&2, HTTP.Hdr>, +body: String, +insecure: Bool, fit: Bool) ->
+  IO(Result<&1, &1, U32 & String, String>):
+  match fit:
+    case True{}:
+      request.go(host, port, path, method, hs, body, insecure)
+    case False{}:
+      IO.pure(Result<&1, &1, U32 & String, String>, Fail{(400, "bad request")})
+
+def request(+host: String, +port: U32, +path: String, +method: String, +hs: List<&2, HTTP.Hdr>, +body: String) ->
+  IO(Result<&1, &1, U32 & String, String>):
+  request.fit(host, port, path, method, hs, body, False{}, HTTP.client.on.valid.go(host, port, path))
+
+def request_insecure(+host: String, +port: U32, +path: String, +method: String, +hs: List<&2, HTTP.Hdr>, +body: String) ->
+  IO(Result<&1, &1, U32 & String, String>):
+  request.fit(host, port, path, method, hs, body, True{}, HTTP.client.on.valid.go(host, port, path))
+
+def request_bytes.go(+host: String, +port: U32, +path: String, +method: String, +hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>, +insecure: Bool) ->
+  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+  do IO<Result<&1, &1, U32 & String, List<&2, U32>>>:
+    r : Result<&1, &1, U32 & String, HTTP.Response> <- client.exch_once(host, port, HTTP.Request{method, path, hs, body}, insecure)
+    IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, HTTP.x_resp_raw(r))
+
+def request_bytes.fit(+host: String, +port: U32, +path: String, +method: String, +hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>, +insecure: Bool, fit: Bool) ->
+  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+  match fit:
+    case True{}:
+      request_bytes.go(host, port, path, method, hs, body, insecure)
+    case False{}:
+      IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, Fail{(400, "bad request")})
+
+def request_bytes(+host: String, +port: U32, +path: String, +method: String, +hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) ->
+  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+  request_bytes.fit(host, port, path, method, hs, body, False{}, HTTP.client.on.valid.go(host, port, path))
+
+def request_bytes_insecure(+host: String, +port: U32, +path: String, +method: String, +hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) ->
+  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+  request_bytes.fit(host, port, path, method, hs, body, True{}, HTTP.client.on.valid.go(host, port, path))
+
+# fetch: GET by URL over the core reader (HTTP.x_url.read). The scheme
+# picks the arm: https walks the TLS dial by flag, http walks the TCP of
+# client.once with the flag idle — the marker only turns the chain check
+# off, never the transport.
+def fetch.url.go(secure: Bool, +host: String, port: U32, path: String, +insecure: Bool) ->
+  IO(Result<&1, &1, U32 & String, String>):
+  match secure:
+    case True{}:
+      do IO<Result<&1, &1, U32 & String, String>>:
+        r : Result<&1, &1, U32 & String, HTTP.Response> <- client.exch_once(host, port, HTTP.Request{"GET", path, Nil{}, Nil{}}, insecure)
+        IO.pure(Result<&1, &1, U32 & String, String>, HTTP.x_resp_text(r))
+    case False{}:
+      do IO<Result<&1, &1, U32 & String, String>>:
+        r : Result<&1, &1, U32 & String, HTTP.Response> <- client.once(host, port, HTTP.Request{"GET", path, Nil{}, Nil{}})
+        IO.pure(Result<&1, &1, U32 & String, String>, HTTP.x_resp_text(r))
+
+def fetch_bytes.url.go(secure: Bool, +host: String, port: U32, path: String, +insecure: Bool) ->
+  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+  match secure:
+    case True{}:
+      do IO<Result<&1, &1, U32 & String, List<&2, U32>>>:
+        r : Result<&1, &1, U32 & String, HTTP.Response> <- client.exch_once(host, port, HTTP.Request{"GET", path, Nil{}, Nil{}}, insecure)
+        IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, HTTP.x_resp_raw(r))
+    case False{}:
+      do IO<Result<&1, &1, U32 & String, List<&2, U32>>>:
+        r : Result<&1, &1, U32 & String, HTTP.Response> <- client.once(host, port, HTTP.Request{"GET", path, Nil{}, Nil{}})
+        IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, HTTP.x_resp_raw(r))
+
+def fetch.url(u: Bool & String & U32 & String, +insecure: Bool) ->
+  IO(Result<&1, &1, U32 & String, String>):
+  (secure, host, port, path) = u
+  fetch.url.go(secure, host, port, path, insecure)
+
+def fetch_bytes.url(u: Bool & String & U32 & String, +insecure: Bool) ->
+  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+  (secure, host, port, path) = u
+  fetch_bytes.url.go(secure, host, port, path, insecure)
+
+def fetch.r(parsed: Result<&1, &1, U32 & String, Bool & String & U32 & String>, +insecure: Bool) ->
+  IO(Result<&1, &1, U32 & String, String>):
+  match parsed:
+    case Fail{e}:
+      IO.pure(Result<&1, &1, U32 & String, String>, Fail{e})
+    case Done{u}:
+      fetch.url(u, insecure)
+
+def fetch_bytes.r(parsed: Result<&1, &1, U32 & String, Bool & String & U32 & String>, +insecure: Bool) ->
+  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+  match parsed:
+    case Fail{e}:
+      IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, Fail{e})
+    case Done{u}:
+      fetch_bytes.url(u, insecure)
+
+def fetch(+url: String) -> IO(Result<&1, &1, U32 & String, String>):
+  fetch.r(HTTP.x_url.read(url), False{})
+
+def fetch_insecure(+url: String) -> IO(Result<&1, &1, U32 & String, String>):
+  fetch.r(HTTP.x_url.read(url), True{})
+
+def fetch_bytes(+url: String) -> IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+  fetch_bytes.r(HTTP.x_url.read(url), False{})
+
+def fetch_bytes_insecure(+url: String) -> IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+  fetch_bytes.r(HTTP.x_url.read(url), True{})
 
 # H1 streaming upload (Phase 6): the H1 leg of server.stream, speaking
 # SrvEv/SrvOut like the H2 httpx_stream lane in ./http2.bend. One request

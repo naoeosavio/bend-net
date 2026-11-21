@@ -690,3 +690,204 @@ def client_conc.valid_go(reqs: List<&2, Request>, +host: String, +port: U32, ok:
 
 def client_conc.valid_all(reqs: List<&2, Request>, +host: String, +port: U32) -> Bool:
   client_conc.valid_go(reqs, host, port, True{})
+
+# The URL reader and the response projections (TASK-083): the parse both
+# wires share, moved up from the H2 copy. The scheme flag rides the answer
+# tuple and picks the default port, https 443 and http 80. The reader
+# answers Done for both schemes; the H2 dispatch refuses the cleartext
+# arm itself, so no wire copies this parse again. An IPv6 literal keeps
+# its brackets (RFC 3986 section 3.2.2) and a query right after the host
+# reads as the path with a leading slash (RFC 3986 section 3.3).
+# ---------------------------------------------------------------------
+
+def x_url.bracket_end.put(h: Char, t: String, +acc: String, rec: String & String, is_end: Bool) -> String & String:
+  match is_end:
+    case True{}:
+      (acc ++ Char.show(h), t)
+    case False{}:
+      rec
+
+def x_url.bracket_end(s: String, +acc: String) -> String & String:
+  match s:
+    case SNil{}:
+      (acc, SNil{})
+    case SCon{+h, +t}:
+      x_url.bracket_end.put(h, t, acc, x_url.bracket_end(t, acc ++ Char.show(h)), Char.is_eq(h, ']'))
+
+# The port part after the host: drop the leading colon.
+def x_url.port_rest.go(h: Char, t: String, is_colon: Bool) -> String:
+  match is_colon:
+    case True{}:
+      t
+    case False{}:
+      SCon{h, t}
+
+def x_url.port_rest(s: String) -> String:
+  match s:
+    case SNil{}:
+      SNil{}
+    case SCon{+h, +t}:
+      x_url.port_rest.go(h, t, Char.is_eq(h, ':'))
+
+def x_url.split_port.v6.done(hp: String & String) -> String & String:
+  (host, rest) = hp
+  (host, x_url.port_rest(rest))
+
+def x_url.split_port.v6(s: String) -> String & String:
+  x_url.split_port.v6.done(x_url.bracket_end(s, SNil{}))
+
+def x_url.split_port.put(h: Char, t: String, +host: String, rec: String & String, is_colon: Bool) -> String & String:
+  match is_colon:
+    case True{}:
+      (host, t)
+    case False{}:
+      rec
+
+def x_url.split_port.go(s: String, +host: String) -> String & String:
+  match s:
+    case SNil{}:
+      (host, SNil{})
+    case SCon{+h, +t}:
+      x_url.split_port.put(h, t, host, x_url.split_port.go(t, host ++ Char.show(h)), Char.is_eq(h, ':'))
+
+def x_url.split_port.kind(is_v6: Bool, s: String) -> String & String:
+  match is_v6:
+    case True{}:
+      x_url.split_port.v6(s)
+    case False{}:
+      x_url.split_port.go(s, SNil{})
+
+def x_url.split_port(+s: String) -> String & String:
+  x_url.split_port.kind(String.starts_with(s, "["), s)
+
+def x_url.split_path.put(h: Char, t: String, +acc: String, rec: String & String, is_end: Bool) -> String & String:
+  match is_end:
+    case True{}:
+      (acc, SCon{h, t})
+    case False{}:
+      rec
+
+def x_url.split_path.go(s: String, +acc: String) -> String & String:
+  match s:
+    case SNil{}:
+      (acc, SNil{})
+    case SCon{+h, +t}:
+      x_url.split_path.put(h, t, acc, x_url.split_path.go(t, acc ++ Char.show(h)), Bool.or(Char.is_eq(h, '/'), Char.is_eq(h, '?')))
+
+def x_url.split_path(s: String) -> String & String:
+  x_url.split_path.go(s, SNil{})
+
+# The path of a URL: "/" when the URL has none, and "/" before a query
+# that starts right after the host (RFC 3986 section 3.3).
+def x_url.norm_path.go(h: Char, t: String, is_query: Bool) -> String:
+  match is_query:
+    case True{}:
+      String.append("/", SCon{h, t})
+    case False{}:
+      SCon{h, t}
+
+def x_url.norm_path(p: String) -> String:
+  match p:
+    case SNil{}:
+      "/"
+    case SCon{+h, +t}:
+      x_url.norm_path.go(h, t, Char.is_eq(h, '?'))
+
+# The default port by scheme: 443 for https, 80 for http.
+def x_url.default_port(secure: Bool) -> U32:
+  match secure:
+    case True{}:
+      443
+    case False{}:
+      80
+
+def x_url.done(secure: Bool, host: String, port: U32, path: String, ok: Bool) ->
+  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+  match ok:
+    case True{}:
+      Done{(secure, host, port, path)}
+    case False{}:
+      Fail{(400, "bad url")}
+
+def x_url.port_read(secure: Bool, host: String, p: Maybe<&2, U32>, +path: String) ->
+  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+  match p:
+    case None{}:
+      Fail{(400, "bad port")}
+    case Some{port}:
+      +c = port
+      x_url.done(secure, host, c, path, Bool.and(client.on.valid_port(c), client.on.valid_path(path)))
+
+def x_url.port_empty(+secure: Bool, host: String, +portstr: String, +path: String, no_port: Bool) ->
+  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+  match no_port:
+    case True{}:
+      x_url.done(secure, host, x_url.default_port(secure), path, client.on.valid_path(path))
+    case False{}:
+      x_url.port_read(secure, host, U32.read(portstr), path)
+
+def x_url.host(secure: Bool, host: String, +portstr: String, path: String, host_ok: Bool) ->
+  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+  match host_ok:
+    case False{}:
+      Fail{(400, "bad host")}
+    case True{}:
+      x_url.port_empty(secure, host, portstr, path, String.is_empty(portstr))
+
+def x_url.after_host(secure: Bool, hp: String & String, path: String) ->
+  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+  (host, portstr) = hp
+  +h1 = String.trim(host)
+  x_url.host(secure, h1, portstr, path, client.on.valid_host(h1))
+
+def x_url.after_path(secure: Bool, hp: String & String) ->
+  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+  (hostport, path0) = hp
+  x_url.after_host(secure, x_url.split_port(hostport), x_url.norm_path(path0))
+
+def x_url.parts(secure: Bool, rest: String) ->
+  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+  x_url.after_path(secure, x_url.split_path(rest))
+
+def x_url.http(url: String, is_http: Bool) ->
+  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+  match is_http:
+    case True{}:
+      x_url.parts(False{}, x_str_drop32(url, 7))
+    case False{}:
+      Fail{(400, "bad scheme")}
+
+def x_url.scheme(url: String, is_https: Bool, is_http: Bool) ->
+  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+  match is_https:
+    case True{}:
+      x_url.parts(True{}, x_str_drop32(url, 8))
+    case False{}:
+      x_url.http(url, is_http)
+
+def x_url.read(+url: String) ->
+  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+  x_url.scheme(url, String.starts_with(url, "https://"), String.starts_with(url, "http://"))
+
+# The response projections: text decodes the body with the UTF-8 machine,
+# raw hands the bytes over. Both carry the failure instead of swallowing
+# it. The wires wrap them in IO.pure at their call sites.
+def x_resp_text(r: Result<&1, &1, U32 & String, Response>) ->
+  Result<&1, &1, U32 & String, String>:
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{+resp}:
+      match resp:
+        case Response{+status, +headers, +body}:
+          Done{x_utf8_decode(body)}
+
+def x_resp_raw(r: Result<&1, &1, U32 & String, Response>) ->
+  Result<&1, &1, U32 & String, List<&2, U32>>:
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{+resp}:
+      match resp:
+        case Response{+status, +headers, +body}:
+          Done{body}

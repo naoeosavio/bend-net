@@ -1,9 +1,11 @@
 # io (httpx_h2_fetch_lanes): the high-level entries of the H2 module
 # (task-058 phase 4) against one h2 peer.
 #
-# The grid is pure: h2_url.read must answer the same https vectors as the
-# facade reader (defaults, explicit port, empty port) and refuse a bad
-# scheme, a bad port and a bad path with 400.
+# The grid is pure: the core reader (HTTP.x_url.read, the one both wires
+# share since TASK-083) answers the https vectors and the cleartext
+# vector, flag False and port 80. It refuses a bad port and a bad path
+# with 400. The H2 lane refuses the cleartext arm one layer down, at
+# its fetch dispatch (lane_bad_scheme below).
 #
 # The lanes dial and close:
 #   - fetch_insecure: GET by URL, body as String.
@@ -70,13 +72,24 @@ def url_bad(r: Result<&1, &1, U32 & String, Bool & String & U32 & String>, +want
     case Done{t}:
       0
 
+# The cleartext vector: the scheme flag is False and the default port is
+# 80. The H2 refusal of this arm lives at the fetch lane, not the reader.
+def url_plain_ok(r: Result<&1, &1, U32 & String, Bool & String & U32 & String>, +want_host: String, +want_port: U32, +want_path: String) -> U32:
+  match r:
+    case Fail{e}:
+      0
+    case Done{t}:
+      match t:
+        case (s, h, p, pa):
+          weigh(Bool.and(Bool.not(s), Bool.and(String.eq(h, want_host), Bool.and(U32.is_eq(p, want_port), String.eq(pa, want_path)))), 1)
+
 def url_grid() -> U32:
-  +a : U32 = url_ok(HTTP2.h2_url.read("https://127.0.0.1"), "127.0.0.1", 443, "/")
-  +b : U32 = url_ok(HTTP2.h2_url.read("https://127.0.0.1:8443/a/b"), "127.0.0.1", 8443, "/a/b")
-  +c : U32 = url_ok(HTTP2.h2_url.read("https://127.0.0.1:"), "127.0.0.1", 443, "/")
-  +d : U32 = url_bad(HTTP2.h2_url.read("http://127.0.0.1/"), 400)
-  +e : U32 = url_bad(HTTP2.h2_url.read("https://127.0.0.1:abc/"), 400)
-  +f : U32 = url_bad(HTTP2.h2_url.read("https://127.0.0.1/a b"), 400)
+  +a : U32 = url_ok(HTTP.x_url.read("https://127.0.0.1"), "127.0.0.1", 443, "/")
+  +b : U32 = url_ok(HTTP.x_url.read("https://127.0.0.1:8443/a/b"), "127.0.0.1", 8443, "/a/b")
+  +c : U32 = url_ok(HTTP.x_url.read("https://127.0.0.1:"), "127.0.0.1", 443, "/")
+  +d : U32 = url_plain_ok(HTTP.x_url.read("http://127.0.0.1/"), "127.0.0.1", 80, "/")
+  +e : U32 = url_bad(HTTP.x_url.read("https://127.0.0.1:abc/"), 400)
+  +f : U32 = url_bad(HTTP.x_url.read("https://127.0.0.1/a b"), 400)
   (a + (b + (c + (d + (e + f)))) : U32)
 
 # Lanes

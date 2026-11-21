@@ -11,7 +11,8 @@
 #
 # The pattern is position-dependent (byte i is i mod 251), so the same
 # bulk def builds the expected prefix on either side. Score: length x100
-# + prefix x10 + checksum; golden 111.
+# + prefix x10 + checksum; golden 111. The handler speaks the facade
+# types: the facade entries want HTTPX.Request, not the core one.
 import Base
 import ../../lib/tcp.bend as TCP
 import ../../lib/httpx.bend as HTTPX
@@ -76,10 +77,10 @@ def bulk_check(r: Result<&1, &1, (U32 & String), List<&2, U32>>) -> IO(U32):
       IO.pure(U32, bulk_score(body))
 
 # Server: one fixed 96 KB body per request, whatever was asked.
-def bulk_service(req: HTTP.Request) -> IO(HTTP.Response):
+def bulk_service(req: HTTPX.Request) -> IO(HTTPX.Response):
   match req:
-    case HTTP.Request{method, path, headers, body}:
-      IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, bulk(U32.to_nat(BULK_LEN()))})
+    case HTTPX.Request{method, path, headers, body}:
+      IO.pure(HTTPX.Response, HTTPX.Response{200, Nil{}, bulk(U32.to_nat(BULK_LEN()))})
 
 def listen_retry(port: U32, r: Result<&1, &1, (U32 & String), Listener>, rest: IO(Listener & U32)) -> IO(Listener & U32):
   match r:

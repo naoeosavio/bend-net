@@ -56,8 +56,14 @@ require break from any other directory. Bend 2.0.21+.
 
 ## Layout
 
-- `lib/http.bend` — the core: types, leaves, request validation.
-  `lib/http1.bend` — the H1 wire. `lib/http2.bend` — the H2 wire.
+- `lib/http.bend` — the core: types, leaves, request validation, the
+  shared URL reader (`x_url.*`) and the response projections
+  (`x_resp_text` / `x_resp_raw`).
+  `lib/http1.bend` — the H1 wire, with the conveniences
+  `fetch[_bytes][_insecure]` and `request[_bytes][_insecure]` (the
+  URL scheme picks the transport; the marker only turns the chain
+  check off). `lib/http2.bend` — the H2 wire (its `fetch*` refuses the
+  cleartext arm with 400).
   `lib/httpx.bend` — the HTTP library: dial, accept, ALPN and the entries.
   `lib/wsm.bend` — the WebSocket library.
   `lib/tls.bend` — TLS dial/accept with ALPN modes. `lib/dns.bend` — A-record

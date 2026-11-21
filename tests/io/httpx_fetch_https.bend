@@ -1,15 +1,16 @@
 # lib (lib_httpx_fetch_https): loopback against the httpx server. The server
 # accepts one TLS connection and serves the echo handler once via
 # HTTPX.server.once; the client POSTs "hello" with
-# HTTPX.request_insecure and checks the echo. Golden 1.
+# HTTPX.request_insecure and checks the echo. The handler speaks the
+# facade types: the facade entries want HTTPX.Request, not the core one.
+# Golden 1.
 import Base
 import ../../lib/httpx.bend as HTTPX
-import ../../lib/http.bend as HTTP
 
-def h2_echo(req: HTTP.Request) -> IO(HTTP.Response):
+def h2_echo(req: HTTPX.Request) -> IO(HTTPX.Response):
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
-      IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
+    case HTTPX.Request{+method, +path, +headers, +body}:
+      IO.pure(HTTPX.Response, HTTPX.Response{200, Nil{}, body})
 
 def is_hello.go(same: Bool) -> U32:
   match same:

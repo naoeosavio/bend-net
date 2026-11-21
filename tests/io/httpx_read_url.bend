@@ -1,8 +1,9 @@
-# lib (lib_httpx_read_url): pure vectors for httpx_url.read_url (Phase 9)
-# plus the top-level read_url wrapper (task-036 phase 4).
-# No IO, no TLS: the URL layer ported from the retired HTTP/1.1 module
-# must parse exactly like the original (same splits, same defaults, same
-# Fail 400 codes). Golden 1 iff all 12 vectors score (9th exercises trim).
+# lib (lib_httpx_read_url): pure vectors for read_url, the core reader
+# under the facade name (TASK-083: the httpx_url copy died; the core
+# owns the parse, with the IPv6 and query fixes the copy never had).
+# No IO, no TLS: the 12 vectors keep the old contract — same splits,
+# same defaults, same Fail 400 codes. Golden 1 iff all score (9th
+# exercises trim).
 import Base
 import ../../lib/httpx.bend as HTTPX
 
@@ -49,34 +50,34 @@ def url_fail(dec: Result<&1, &1, U32 & String, Bool & String & U32 & String>, co
       0
 
 def v1() -> U32:
-  url_ok(HTTPX.httpx_url.read_url("https://example.com/"), True{}, "example.com", 443, "/")
+  url_ok(HTTPX.read_url("https://example.com/"), True{}, "example.com", 443, "/")
 
 def v2() -> U32:
-  url_ok(HTTPX.httpx_url.read_url("https://example.com:8443/a/b"), True{}, "example.com", 8443, "/a/b")
+  url_ok(HTTPX.read_url("https://example.com:8443/a/b"), True{}, "example.com", 8443, "/a/b")
 
 def v3() -> U32:
-  url_ok(HTTPX.httpx_url.read_url("http://example.com/"), False{}, "example.com", 80, "/")
+  url_ok(HTTPX.read_url("http://example.com/"), False{}, "example.com", 80, "/")
 
 def v4() -> U32:
-  url_ok(HTTPX.httpx_url.read_url("https://example.com"), True{}, "example.com", 443, "/")
+  url_ok(HTTPX.read_url("https://example.com"), True{}, "example.com", 443, "/")
 
 def v5() -> U32:
-  url_ok(HTTPX.httpx_url.read_url("https://example.com:/"), True{}, "example.com", 443, "/")
+  url_ok(HTTPX.read_url("https://example.com:/"), True{}, "example.com", 443, "/")
 
 def v6() -> U32:
-  url_fail(HTTPX.httpx_url.read_url("https://example.com:abc/"), 400)
+  url_fail(HTTPX.read_url("https://example.com:abc/"), 400)
 
 def v7() -> U32:
-  url_fail(HTTPX.httpx_url.read_url("https://bad host/"), 400)
+  url_fail(HTTPX.read_url("https://bad host/"), 400)
 
 def v8() -> U32:
-  url_fail(HTTPX.httpx_url.read_url("ftp://example.com/"), 400)
+  url_fail(HTTPX.read_url("ftp://example.com/"), 400)
 
 def v9() -> U32:
-  url_ok(HTTPX.httpx_url.read_url("https://  example.com  /x"), True{}, "example.com", 443, "/x")
+  url_ok(HTTPX.read_url("https://  example.com  /x"), True{}, "example.com", 443, "/x")
 
 def v10() -> U32:
-  url_fail(HTTPX.httpx_url.read_url("https://example.com:0/"), 400)
+  url_fail(HTTPX.read_url("https://example.com:0/"), 400)
 
 def v11() -> U32:
   url_ok(HTTPX.read_url("https://example.com/a"), True{}, "example.com", 443, "/a")

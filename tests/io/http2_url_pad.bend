@@ -37,13 +37,13 @@ def url_ok(r: Result<&1, &1, U32 & String, Bool & String & U32 & String>, +host:
       url_eq(value, host, port, path)
 
 def query_t() -> U32:
-  url_ok(HTTP2.h2_url.read("https://host?x=1"), "host", 443, "/?x=1")
+  url_ok(HTTP.x_url.read("https://host?x=1"), "host", 443, "/?x=1")
 
 def v6_port_t() -> U32:
-  url_ok(HTTP2.h2_url.read("https://[::1]:8443/x"), "[::1]", 8443, "/x")
+  url_ok(HTTP.x_url.read("https://[::1]:8443/x"), "[::1]", 8443, "/x")
 
 def v6_t() -> U32:
-  url_ok(HTTP2.h2_url.read("https://[::1]"), "[::1]", 443, "/")
+  url_ok(HTTP.x_url.read("https://[::1]"), "[::1]", 443, "/")
 
 # --- the pad check ---
 

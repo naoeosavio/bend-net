@@ -600,7 +600,7 @@ bend tests/io/httpx_h2_stray_data.bend # 2 (stray DATA credits the window, never
 bend tests/io/httpx_h2_stream_cap.bend # 3 (SETTINGS 24 bytes, 128 streams, 129th RST 7)
 bend tests/io/http2_pq_batch.bend # 3 (batch before answer: 129th RST 7, zero window, cancel)
 bend tests/io/httpx_h2_stream_continue.bend # 2 (Continue after END_STREAM resets one stream)
-bend tests/io/httpx_h2_url_pad.bend   # 5 (query-only URL, IPv6 host, bad padding)
+bend tests/io/http2_url_pad.bend     # 5 (query-only URL, IPv6 host, bad padding)
 bend tests/io/httpx_h2_wire_limits.bend # 3 (sliced block, ENABLE_PUSH 0, hop-by-hop dropped)
 bend tests/io/httpx_request.bend     # 2 (String + bytes bodies vs mini server)
 bend tests/io/httpx_site.bend         # 5 (docs/site/: 3 routes + 2 handler vectors)

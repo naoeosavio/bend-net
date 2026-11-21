@@ -8,12 +8,12 @@
 # 65535-byte default stream window, comes back with every byte.
 #
 # The server is server.concurrent (TLS + h2), the client is
-# fetch_insecure("https://127.0.0.1:port/bulk"). Golden 1 iff the body
-# length is BULK_LEN.
+# fetch_insecure("https://127.0.0.1:port/bulk"). The handler speaks the
+# facade types: the facade entries want HTTPX.Request, not the core one.
+# Golden 1 iff the body length is BULK_LEN.
 import Base
 import ../../lib/tcp.bend as TCP
 import ../../lib/httpx.bend as HTTPX
-import ../../lib/http.bend as HTTP
 
 def BULK_LEN() -> U32:
   70000
@@ -31,10 +31,10 @@ def fill.go(n: U32, acc: List<&2, U32>, +b: U32) -> List<&2, U32>:
 def bulk() -> List<&2, U32>:
   fill.go(BULK_LEN(), Nil{}, 97)
 
-def bulk_service(req: HTTP.Request) -> IO(HTTP.Response):
+def bulk_service(req: HTTPX.Request) -> IO(HTTPX.Response):
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
-      IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, bulk()})
+    case HTTPX.Request{+method, +path, +headers, +body}:
+      IO.pure(HTTPX.Response, HTTPX.Response{200, Nil{}, bulk()})
 
 def b2u(b: Bool) -> U32:
   match b:

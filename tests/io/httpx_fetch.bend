@@ -1,16 +1,16 @@
-# lib (lib_httpx_fetch): fetch by URL against the mini-H2 httpx (Phase 9).
-# Server answers every request 200 "hello"; client is
+# lib (lib_httpx_fetch): fetch by URL against the facade. Server answers
+# every request 200 "hello"; client is
 # HTTPX.fetch_insecure("https://127.0.0.1:port/hello") (GET by URL through
-# httpx_url.read_url, no http import). Golden 1 iff the body comes back
-# as the String "hello".
+# read_url, the core reader under the facade name). The handler speaks the
+# facade types: the facade entries want HTTPX.Request, not the core one.
+# Golden 1 iff the body comes back as the String "hello".
 import Base
 import ../../lib/httpx.bend as HTTPX
-import ../../lib/http.bend as HTTP
 
-def httpx_hello(req: HTTP.Request) -> IO(HTTP.Response):
+def httpx_hello(req: HTTPX.Request) -> IO(HTTPX.Response):
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
-      IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, HTTP.x_str_bytes("hello")})
+    case HTTPX.Request{+method, +path, +headers, +body}:
+      IO.pure(HTTPX.Response, HTTPX.Response{200, Nil{}, HTTPX.x_str_bytes("hello")})
 
 def b2u(b: Bool) -> U32:
   match b:

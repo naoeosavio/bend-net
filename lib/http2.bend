@@ -6042,190 +6042,12 @@ def client.exch_once(+host: String, +port: U32, +req: HTTP.Request, +insecure: B
         pre : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.connect(host, port)
         client.exch_once.conn(pre, host, port, req)
 
-# URL reader (TASK-058 phase 2): the H2 lane is TLS only, so https is the
-# scheme and 443 is the default port. The facade keeps the general reader
-# (httpx_url.*); this narrow copy exists because http2 cannot import httpx
-# (the facade imports this module; a back import would be a cycle). The
-# two must unify when the core owns the URL parse.
+# The URL reader and the response projections live in the core
+# (HTTP.x_url.read and HTTP.x_resp_text/raw, TASK-083): the parse both
+# wires share, with the scheme flag and the default port by scheme. The
+# H2 lane is TLS only, so the fetch dispatch below refuses the cleartext
+# arm with 400 bad scheme.
 # ---------------------------------------------------------------------
-
-def h2_url.bracket_end.put(h: Char, t: String, +acc: String, rec: String & String, is_end: Bool) -> String & String:
-  match is_end:
-    case True{}:
-      (acc ++ Char.show(h), t)
-    case False{}:
-      rec
-
-def h2_url.bracket_end(s: String, +acc: String) -> String & String:
-  match s:
-    case SNil{}:
-      (acc, SNil{})
-    case SCon{+h, +t}:
-      h2_url.bracket_end.put(h, t, acc, h2_url.bracket_end(t, acc ++ Char.show(h)), Char.is_eq(h, ']'))
-
-# The port part after the host: drop the leading colon.
-def h2_url.port_rest.go(h: Char, t: String, is_colon: Bool) -> String:
-  match is_colon:
-    case True{}:
-      t
-    case False{}:
-      SCon{h, t}
-
-def h2_url.port_rest(s: String) -> String:
-  match s:
-    case SNil{}:
-      SNil{}
-    case SCon{+h, +t}:
-      h2_url.port_rest.go(h, t, Char.is_eq(h, ':'))
-
-def h2_url.split_port.v6.done(hp: String & String) -> String & String:
-  (host, rest) = hp
-  (host, h2_url.port_rest(rest))
-
-def h2_url.split_port.v6(s: String) -> String & String:
-  h2_url.split_port.v6.done(h2_url.bracket_end(s, SNil{}))
-
-def h2_url.split_port.put(h: Char, t: String, +host: String, rec: String & String, is_colon: Bool) -> String & String:
-  match is_colon:
-    case True{}:
-      (host, t)
-    case False{}:
-      rec
-
-def h2_url.split_port.go(s: String, +host: String) -> String & String:
-  match s:
-    case SNil{}:
-      (host, SNil{})
-    case SCon{+h, +t}:
-      h2_url.split_port.put(h, t, host, h2_url.split_port.go(t, host ++ Char.show(h)), Char.is_eq(h, ':'))
-
-def h2_url.split_port.kind(is_v6: Bool, s: String) -> String & String:
-  match is_v6:
-    case True{}:
-      h2_url.split_port.v6(s)
-    case False{}:
-      h2_url.split_port.go(s, SNil{})
-
-def h2_url.split_port(+s: String) -> String & String:
-  h2_url.split_port.kind(String.starts_with(s, "["), s)
-
-def h2_url.split_path.put(h: Char, t: String, +acc: String, rec: String & String, is_end: Bool) -> String & String:
-  match is_end:
-    case True{}:
-      (acc, SCon{h, t})
-    case False{}:
-      rec
-
-def h2_url.split_path.go(s: String, +acc: String) -> String & String:
-  match s:
-    case SNil{}:
-      (acc, SNil{})
-    case SCon{+h, +t}:
-      h2_url.split_path.put(h, t, acc, h2_url.split_path.go(t, acc ++ Char.show(h)), Bool.or(Char.is_eq(h, '/'), Char.is_eq(h, '?')))
-
-def h2_url.split_path(s: String) -> String & String:
-  h2_url.split_path.go(s, SNil{})
-
-# The path of a URL: "/" when the URL has none, and "/" before a query
-# that starts right after the host (RFC 3986 section 3.3).
-def h2_url.norm_path.go(h: Char, t: String, is_query: Bool) -> String:
-  match is_query:
-    case True{}:
-      String.append("/", SCon{h, t})
-    case False{}:
-      SCon{h, t}
-
-def h2_url.norm_path(p: String) -> String:
-  match p:
-    case SNil{}:
-      "/"
-    case SCon{+h, +t}:
-      h2_url.norm_path.go(h, t, Char.is_eq(h, '?'))
-
-def h2_url.done(host: String, port: U32, path: String, ok: Bool) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
-  match ok:
-    case True{}:
-      Done{(True{}, host, port, path)}
-    case False{}:
-      Fail{(400, "bad url")}
-
-def h2_url.port_read(host: String, p: Maybe<&2, U32>, +path: String) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
-  match p:
-    case None{}:
-      Fail{(400, "bad port")}
-    case Some{port}:
-      +c = port
-      h2_url.done(host, c, path, Bool.and(HTTP.client.on.valid_port(c), HTTP.client.on.valid_path(path)))
-
-def h2_url.port_empty(host: String, +portstr: String, +path: String, no_port: Bool) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
-  match no_port:
-    case True{}:
-      h2_url.done(host, 443, path, HTTP.client.on.valid_path(path))
-    case False{}:
-      h2_url.port_read(host, U32.read(portstr), path)
-
-def h2_url.host(host: String, +portstr: String, path: String, host_ok: Bool) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
-  match host_ok:
-    case False{}:
-      Fail{(400, "bad host")}
-    case True{}:
-      h2_url.port_empty(host, portstr, path, String.is_empty(portstr))
-
-def h2_url.after_host(hp: String & String, path: String) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
-  (host, portstr) = hp
-  +h1 = String.trim(host)
-  h2_url.host(h1, portstr, path, HTTP.client.on.valid_host(h1))
-
-def h2_url.after_path(hp: String & String) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
-  (hostport, path0) = hp
-  h2_url.after_host(h2_url.split_port(hostport), h2_url.norm_path(path0))
-
-def h2_url.parts(rest: String) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
-  h2_url.after_path(h2_url.split_path(rest))
-
-def h2_url.scheme(url: String, is_https: Bool) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
-  match is_https:
-    case True{}:
-      h2_url.parts(HTTP.x_str_drop32(url, 8))
-    case False{}:
-      Fail{(400, "bad scheme")}
-
-def h2_url.read(+url: String) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
-  h2_url.scheme(url, String.starts_with(url, "https://"))
-
-# The response projections: text decodes UTF-8 with the core machine, raw
-# hands the bytes over. Both take the lane result, so the failure path is
-# carried instead of swallowed.
-# ---------------------------------------------------------------------
-
-def fetch.text(r: Result<&1, &1, U32 & String, HTTP.Response>) ->
-  IO(Result<&1, &1, U32 & String, String>):
-  match r:
-    case Fail{e}:
-      IO.pure(Result<&1, &1, U32 & String, String>, Fail{e})
-    case Done{+resp}:
-      match resp:
-        case HTTP.Response{+status, +headers, +body}:
-          IO.pure(Result<&1, &1, U32 & String, String>, Done{HTTP.x_utf8_decode(body)})
-
-def fetch.raw(r: Result<&1, &1, U32 & String, HTTP.Response>) ->
-  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
-  match r:
-    case Fail{e}:
-      IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, Fail{e})
-    case Done{+resp}:
-      match resp:
-        case HTTP.Response{+status, +headers, +body}:
-          IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, Done{body})
 
 # request: any method with a String body; answers the response body as
 # String. request_bytes takes raw bytes in and answers raw bytes. Both
@@ -6237,7 +6059,7 @@ def request.go(+host: String, +port: U32, +path: String, +method: String, +hs: L
   IO(Result<&1, &1, U32 & String, String>):
   do IO<Result<&1, &1, U32 & String, String>>:
     r : Result<&1, &1, U32 & String, HTTP.Response> <- client.exch_once(host, port, HTTP.Request{method, path, hs, HTTP.x_utf8_encode(body)}, insecure)
-    fetch.text(r)
+    IO.pure(Result<&1, &1, U32 & String, String>, HTTP.x_resp_text(r))
 
 def request.fit(+host: String, +port: U32, +path: String, +method: String, +hs: List<&2, HTTP.Hdr>, +body: String, +insecure: Bool, fit: Bool) ->
   IO(Result<&1, &1, U32 & String, String>):
@@ -6259,7 +6081,7 @@ def request_bytes.go(+host: String, +port: U32, +path: String, +method: String, 
   IO(Result<&1, &1, U32 & String, List<&2, U32>>):
   do IO<Result<&1, &1, U32 & String, List<&2, U32>>>:
     r : Result<&1, &1, U32 & String, HTTP.Response> <- client.exch_once(host, port, HTTP.Request{method, path, hs, body}, insecure)
-    fetch.raw(r)
+    IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, HTTP.x_resp_raw(r))
 
 def request_bytes.fit(+host: String, +port: U32, +path: String, +method: String, +hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>, +insecure: Bool, fit: Bool) ->
   IO(Result<&1, &1, U32 & String, List<&2, U32>>):
@@ -6277,9 +6099,9 @@ def request_bytes_insecure(+host: String, +port: U32, +path: String, +method: St
   IO(Result<&1, &1, U32 & String, List<&2, U32>>):
   request_bytes.fit(host, port, path, method, hs, body, True{}, HTTP.client.on.valid.go(host, port, path))
 
-# fetch: GET by URL. The parsed tuple keeps the secure flag the reader
-# answers, so a later shared reader fits here; the H2 lane is TLS only and
-# answers 400 bad scheme for the cleartext arm, which is the H1 module's.
+# fetch: GET by URL over the core reader (HTTP.x_url.read, TASK-083). The
+# H2 lane is TLS only: the cleartext arm the reader answers False for is
+# the H1 module's, so this dispatch answers 400 bad scheme for it.
 # ---------------------------------------------------------------------
 
 def fetch.url.go(secure: Bool, +host: String, port: U32, path: String, +insecure: Bool) ->
@@ -6288,7 +6110,7 @@ def fetch.url.go(secure: Bool, +host: String, port: U32, path: String, +insecure
     case True{}:
       do IO<Result<&1, &1, U32 & String, String>>:
         r : Result<&1, &1, U32 & String, HTTP.Response> <- client.exch_once(host, port, HTTP.Request{"GET", path, Nil{}, Nil{}}, insecure)
-        fetch.text(r)
+        IO.pure(Result<&1, &1, U32 & String, String>, HTTP.x_resp_text(r))
     case False{}:
       IO.pure(Result<&1, &1, U32 & String, String>, Fail{(400, "bad scheme")})
 
@@ -6298,7 +6120,7 @@ def fetch_bytes.url.go(secure: Bool, +host: String, port: U32, path: String, +in
     case True{}:
       do IO<Result<&1, &1, U32 & String, List<&2, U32>>>:
         r : Result<&1, &1, U32 & String, HTTP.Response> <- client.exch_once(host, port, HTTP.Request{"GET", path, Nil{}, Nil{}}, insecure)
-        fetch.raw(r)
+        IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, HTTP.x_resp_raw(r))
     case False{}:
       IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, Fail{(400, "bad scheme")})
 
@@ -6329,16 +6151,16 @@ def fetch_bytes.r(parsed: Result<&1, &1, U32 & String, Bool & String & U32 & Str
       fetch_bytes.url(u, insecure)
 
 def fetch(+url: String) -> IO(Result<&1, &1, U32 & String, String>):
-  fetch.r(h2_url.read(url), False{})
+  fetch.r(HTTP.x_url.read(url), False{})
 
 def fetch_insecure(+url: String) -> IO(Result<&1, &1, U32 & String, String>):
-  fetch.r(h2_url.read(url), True{})
+  fetch.r(HTTP.x_url.read(url), True{})
 
 def fetch_bytes(+url: String) -> IO(Result<&1, &1, U32 & String, List<&2, U32>>):
-  fetch_bytes.r(h2_url.read(url), False{})
+  fetch_bytes.r(HTTP.x_url.read(url), False{})
 
 def fetch_bytes_insecure(+url: String) -> IO(Result<&1, &1, U32 & String, List<&2, U32>>):
-  fetch_bytes.r(h2_url.read(url), True{})
+  fetch_bytes.r(HTTP.x_url.read(url), True{})
 
 # The public one-shot names: the shared body above owns the dial and the
 # close, so the two entries are one line each.

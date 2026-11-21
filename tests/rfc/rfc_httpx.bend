@@ -311,13 +311,13 @@ def url_secure.go(r: Result<&1, &1, U32 & String,
       bool_is(secure, want)
 
 def url_t() -> U32:
-  (url_port.go(HTTPX.httpx_url.read_url("https://example.com:8080/a"),
+  (url_port.go(HTTPX.read_url("https://example.com:8080/a"),
       8080)
-    + url_secure.go(HTTPX.httpx_url.read_url("https://example.com/a"),
+    + url_secure.go(HTTPX.read_url("https://example.com/a"),
       True{})
-    + url_secure.go(HTTPX.httpx_url.read_url("http://example.com/a"),
+    + url_secure.go(HTTPX.read_url("http://example.com/a"),
       False{})
-    + url_fails.go(HTTPX.httpx_url.read_url("https://exa mple.com/a")) : U32)
+    + url_fails.go(HTTPX.read_url("https://exa mple.com/a")) : U32)
 
 law main:
   IO(U32)

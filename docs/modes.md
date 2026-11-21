@@ -33,6 +33,7 @@ response. The handler can do IO (DB, upstream fetch, file reads):
 | `fetch[_bytes][_insecure]`, `request[_bytes][_insecure]` | `client.once` | URL / text conveniences |
 | `h1_once[_insecure]` | `x_h1.exch` | H1 one-shot (TLS) |
 | `fetch[_bytes]_insecure("http://…")` | `x_h1.exch` (TCP triple) | the same one-shot over plain TCP, no TLS |
+| `HTTP1.fetch[_bytes][_insecure]` / `HTTP1.request[_bytes][_insecure]` | `client.once` / `client.exch_once` | the H1 wire's own conveniences (task-083): the core URL reader picks the transport (`http://` the TCP of `client.once`, `https://` the TLS dial by flag) and the marker only turns the chain check off; `request` refuses a bad request with the core 400 before the dial |
 | `server.on_h1_plain` / `server.echo_h1_plain` | `x_h1.srv.head` (TCP triple, phase 3 loops) | the same keep-alive H1 server over `TCP.accept`, no cert/key |
 
 ## Mode 2 — stream (events)
