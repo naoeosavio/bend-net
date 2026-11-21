@@ -194,7 +194,7 @@ law client:
 
 def client(port):
   do IO<U32>:
-    c : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.connect_insecure(HOST(), port)
+    c : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.conn_insecure(HOST(), port)
     client_conn(c)
 
 law server_side:

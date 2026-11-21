@@ -97,9 +97,9 @@ def client_conn(conn: Result<&1, &1, U32 & String, Socket & HTTP.CliSt>, +port: 
 
 def client(+port: U32) -> IO(U32):
   do IO<U32>:
-    c0 : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.connect_insecure(HOST(), port)
+    c0 : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.conn_insecure(HOST(), port)
     s0 : U32 <- client_conn(c0, port, "/empty", Nil{})
-    c1 : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.connect_insecure(HOST(), port)
+    c1 : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.conn_insecure(HOST(), port)
     s1 : U32 <- client_conn(c1, port, "/trailer", HI())
     IO.pure(U32, (s0 + s1 : U32))
 

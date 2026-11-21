@@ -111,7 +111,7 @@ def cli_first(conn: Result<&1, &1, U32 & String, Socket & HTTP.CliSt>, +port: U3
 
 def cli_go(+port: U32) -> IO(Unit):
   do IO<Unit>:
-    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.connect_insecure(HOST(), port)
+    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.conn_insecure(HOST(), port)
     cli_first(conn, port)
 
 # --- live: the raw peer -----------------------------------------------

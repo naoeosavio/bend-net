@@ -54,5 +54,5 @@ def cli_conn(conn: Result<&1, &1, U32 & String, Socket & HTTP.CliSt>) -> IO(Unit
 
 def main() -> IO(Unit):
   do IO<Unit>:
-    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.connect_insecure("127.0.0.1", 19892)
+    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.conn_insecure("127.0.0.1", 19892)
     cli_conn(conn)

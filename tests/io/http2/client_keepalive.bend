@@ -70,7 +70,7 @@ def go_conn(conn: Result<&1, &1, U32 & String, Socket & HTTP.CliSt>, +port: U32)
 
 def client(+port: U32) -> IO(U32):
   do IO<U32>:
-    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.connect_insecure("127.0.0.1", port)
+    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.conn_insecure("127.0.0.1", port)
     go_conn(conn, port)
 
 law server_side:

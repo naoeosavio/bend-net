@@ -1,6 +1,6 @@
 # HTTP/2 API contract
 
-Version 1. Date 2026-11-07. Module `lib/http2.bend`, imported as `HTTP2`.
+Version 2. Date 2026-11-21. Module `lib/http2.bend`, imported as `HTTP2`.
 The test `tests/io/http2_api.bend` is the machine-checked copy of this
 list: it has no `main`, and the typecheck fails when a promised name, a
 parameter or a return type changes.
@@ -22,8 +22,11 @@ parameter or a return type changes.
 
 | Entry | Returns |
 |---|---|
-| `client.connect` | `Socket & HTTP.CliSt` (one connection) |
+| `client.connect` | `Socket` (plain TCP dial) |
+| `client.connect_secure` | `Socket` (verified TLS dial) |
 | `client.connect_insecure` | the same, without chain verification |
+| `client.conn_secure` | `Socket & HTTP.CliSt` (dial plus H2 handshake) |
+| `client.conn_insecure` | the same, without chain verification |
 | `client.once` | one `HTTP.Response` |
 | `client.once_insecure` | the same, no chain verification |
 | `client.on` | a list of `HTTP.Response` |

@@ -9,9 +9,11 @@
 # is TLS without chain verification.
 #
 # Client entries, in this order:
-#   client.connect, client.stream.once, client.stream.on,
-#   client.stream.concurrent, client.request, request, request_bytes,
-#   fetch, fetch_bytes, client.once, client.on, client.concurrent.
+#   client.connect, client.connect_secure, client.connect_insecure,
+#   client.conn_secure, client.conn_insecure, client.stream.once,
+#   client.stream.on, client.stream.concurrent, client.request, request,
+#   request_bytes, fetch, fetch_bytes, client.once, client.on,
+#   client.concurrent.
 # One client loop, two modes: `client.loop` carries `+mode` (`on` runs one
 # exchange at a time, `concurrent` keeps N streams in flight), and the
 # mode picks the act table. `client.loop.on` is the ordered lane over the
@@ -40,6 +42,7 @@
 # Import as: import ./http2.bend as HTTP2 (from lib).
 import Base
 import ./http.bend as HTTP
+import ./tcp.bend as TCP
 import ./tls.bend as TLS
 
 # Consts
@@ -4618,9 +4621,10 @@ def client.conn_pre.ack(pre: Socket & Result<&1, &1, U32 & String, Unit>) ->
       IO.pure(Result<&1, &1, U32 & String, Socket>, Done{sock})
 
 # Transport (TASK-058 phase 0): the H2 client dials itself. The module is
-# H2 only, so the dial offers h2 alone and a peer that does not answer h2 is
-# refused 615 in the handshake: no HTTP/1.1 arm exists here. The preface and
-# the is_h2 stamp travel with the socket.
+# H2 only, so the TLS dial offers h2 alone and a peer that does not answer
+# h2 is refused 615 in the handshake: no HTTP/1.1 arm exists here. The raw
+# dial (client.connect*) owns the transport and answers the socket; the
+# handshake (client.conn_h2) sends the preface and answers the CliSt.
 # ---------------------------------------------------------------------
 
 def client.conn_of(pre: Result<&1, &1, U32 & String, Socket>) ->
@@ -4630,7 +4634,7 @@ def client.conn_of(pre: Result<&1, &1, U32 & String, Socket>) ->
       IO.pure(Result<&1, &1, U32 & String, Socket & HTTP.CliSt>, Fail{e})
     case Done{sock}:
       IO.pure(Result<&1, &1, U32 & String, Socket & HTTP.CliSt>,
-        Done{(sock, HTTP.CliSt{1, x_tab.empty(), True{}, x_init_window(), x_init_window()})})
+        Done{(sock, HTTP.CliSt{1, x_tab.empty(), x_init_window(), x_init_window()})})
 
 def client.conn_h2(conn: Result<&1, &1, U32 & String, Socket>) ->
   IO(Result<&1, &1, U32 & String, Socket & HTTP.CliSt>):
@@ -4643,16 +4647,30 @@ def client.conn_h2(conn: Result<&1, &1, U32 & String, Socket>) ->
         r : Result<&1, &1, U32 & String, Socket> <- client.conn_pre.ack(pre)
         client.conn_of(r)
 
-def client.connect(+host: String, +port: U32) ->
+# The client dials its own transports. The plain dial speaks TCP; the
+# secure dial verifies the chain and the insecure dial does not.
+# Each dial answers the bare socket: the handshake above stamps the CliSt.
+def client.connect(+host: String, +port: U32) -> IO(Result<&1, &1, U32 & String, Socket>):
+  TCP.dial(host, port)
+
+def client.connect_secure(+host: String, +port: U32) -> IO(Result<&1, &1, U32 & String, Socket>):
+  TLS.tls_connect(host, port)
+
+def client.connect_insecure(+host: String, +port: U32) -> IO(Result<&1, &1, U32 & String, Socket>):
+  TLS.tls_connect_insecure(host, port)
+
+# The dialed handshake the entries share: dial, send the preface, answer
+# the socket with its CliSt.
+def client.conn_secure(+host: String, +port: U32) ->
   IO(Result<&1, &1, U32 & String, Socket & HTTP.CliSt>):
   do IO<Result<&1, &1, U32 & String, Socket & HTTP.CliSt>>:
-    conn : Result<&1, &1, U32 & String, Socket> <- TLS.tls_connect(host, port)
+    conn : Result<&1, &1, U32 & String, Socket> <- client.connect_secure(host, port)
     client.conn_h2(conn)
 
-def client.connect_insecure(+host: String, +port: U32) ->
+def client.conn_insecure(+host: String, +port: U32) ->
   IO(Result<&1, &1, U32 & String, Socket & HTTP.CliSt>):
   do IO<Result<&1, &1, U32 & String, Socket & HTTP.CliSt>>:
-    conn : Result<&1, &1, U32 & String, Socket> <- TLS.tls_connect_insecure(host, port)
+    conn : Result<&1, &1, U32 & String, Socket> <- client.connect_insecure(host, port)
     client.conn_h2(conn)
 
 # Request send (HEADERS + one DATA; upload cap 16KB checked by caller)
@@ -4859,12 +4877,12 @@ def client_stream.counted(out: Socket & Result<&1, &1, U32 & String, CRes>) ->
 
 def client.loop.st_sid(+st: HTTP.CliSt) -> U32:
   match st:
-    case HTTP.CliSt{+sid, tab, h2, cw, piw}:
+    case HTTP.CliSt{+sid, tab, cw, piw}:
       sid
 
 def client.loop.st_tab(+st: HTTP.CliSt) -> HTTP.Tab:
   match st:
-    case HTTP.CliSt{sid, +tab, h2, cw, piw}:
+    case HTTP.CliSt{sid, +tab, cw, piw}:
       tab
 
 def client.loop.next_sid(+sid: U32) -> U32:
@@ -4875,7 +4893,7 @@ def client.loop.next_sid(+sid: U32) -> U32:
 # (TASK-063 phase 7c).
 def client.loop.st_cw(+st: HTTP.CliSt) -> U32:
   match st:
-    case HTTP.CliSt{sid, tab, h2, cw, piw}:
+    case HTTP.CliSt{sid, tab, cw, piw}:
       cw
 
 # The peer INITIAL_WINDOW_SIZE the loop read from a SETTINGS, or the RFC
@@ -4883,23 +4901,23 @@ def client.loop.st_cw(+st: HTTP.CliSt) -> U32:
 # of the next request seeds the stream window from it.
 def client.loop.st_piw(+st: HTTP.CliSt) -> U32:
   match st:
-    case HTTP.CliSt{sid, tab, h2, cw, piw}:
+    case HTTP.CliSt{sid, tab, cw, piw}:
       piw
 
 def client.loop.st_set_cw(+st: HTTP.CliSt, +cw: U32) -> HTTP.CliSt:
   match st:
-    case HTTP.CliSt{+sid, tab, +h2, old, +piw}:
-      HTTP.CliSt{sid, tab, h2, cw, piw}
+    case HTTP.CliSt{+sid, tab, old, +piw}:
+      HTTP.CliSt{sid, tab, cw, piw}
 
 def client.loop.next_st(+st: HTTP.CliSt, +tab: HTTP.Tab) -> HTTP.CliSt:
   match st:
-    case HTTP.CliSt{+sid, old, +h2, cw, piw}:
-      HTTP.CliSt{client.loop.next_sid(sid), tab, h2, cw, piw}
+    case HTTP.CliSt{+sid, old, cw, piw}:
+      HTTP.CliSt{client.loop.next_sid(sid), tab, cw, piw}
 
 def client.loop.st_set_piw(+st: HTTP.CliSt, +piw: U32) -> HTTP.CliSt:
   match st:
-    case HTTP.CliSt{+sid, tab, +h2, +cw, old}:
-      HTTP.CliSt{sid, tab, h2, cw, piw}
+    case HTTP.CliSt{+sid, tab, +cw, old}:
+      HTTP.CliSt{sid, tab, cw, piw}
 
 # The CliSt after one exchange: the next sid, the loop table, the window
 # the loop has left and the peer size it read (TASK-063 phase 7c,
@@ -5791,13 +5809,13 @@ def client.stream.once.conn(~H: HTTP.StreamEv -> HTTP.StreamOut, conn: Result<&1
 def client.stream.once(~H: HTTP.StreamEv -> HTTP.StreamOut, +host: String, +port: U32, +method: String, +path: String, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) ->
   IO(Result<&1, &1, U32 & String, U32 & U32>):
   do IO<Result<&1, &1, U32 & String, U32 & U32>>:
-    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.connect(host, port)
+    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.conn_secure(host, port)
     client.stream.once.conn(~H, conn, host, port, method, path, hs, body)
 
 def client.stream.once_insecure(~H: HTTP.StreamEv -> HTTP.StreamOut, +host: String, +port: U32, +method: String, +path: String, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) ->
   IO(Result<&1, &1, U32 & String, U32 & U32>):
   do IO<Result<&1, &1, U32 & String, U32 & U32>>:
-    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.connect_insecure(host, port)
+    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.conn_insecure(host, port)
     client.stream.once.conn(~H, conn, host, port, method, path, hs, body)
 
 def client.loop.on.go(~H: HTTP.StreamEv -> HTTP.StreamOut, rest: List<&2, HTTP.Request>, +total: U32, +fins: U32, got: Socket & Result<&1, &1, U32 & String, U32 & U32> & HTTP.CliSt, +host: String, +port: U32) ->
@@ -5851,13 +5869,13 @@ def client.stream.on.conn(~H: HTTP.StreamEv -> HTTP.StreamOut, conn: Result<&1, 
 def client.stream.on(~H: HTTP.StreamEv -> HTTP.StreamOut, +host: String, +port: U32, +reqs: List<&2, HTTP.Request>) ->
   IO(Result<&1, &1, U32 & String, U32 & U32>):
   do IO<Result<&1, &1, U32 & String, U32 & U32>>:
-    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.connect(host, port)
+    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.conn_secure(host, port)
     client.stream.on.conn(~H, conn, host, port, reqs)
 
 def client.stream.on_insecure(~H: HTTP.StreamEv -> HTTP.StreamOut, +host: String, +port: U32, +reqs: List<&2, HTTP.Request>) ->
   IO(Result<&1, &1, U32 & String, U32 & U32>):
   do IO<Result<&1, &1, U32 & String, U32 & U32>>:
-    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.connect_insecure(host, port)
+    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.conn_insecure(host, port)
     client.stream.on.conn(~H, conn, host, port, reqs)
 
 # N in flight (phase 2): send the batch, run the collect=false loop and
@@ -5948,11 +5966,11 @@ def client.stream.concurrent.go(~H: HTTP.CStreamEv -> HTTP.CStreamOut, +host: St
       match insecure:
         case True{}:
           do IO<Result<&1, &1, U32 & String, U32 & U32>>:
-            conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.connect_insecure(host, port)
+            conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.conn_insecure(host, port)
             client.stream.concurrent.conn(~H, conn, host, port, reqs)
         case False{}:
           do IO<Result<&1, &1, U32 & String, U32 & U32>>:
-            conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.connect(host, port)
+            conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.conn_secure(host, port)
             client.stream.concurrent.conn(~H, conn, host, port, reqs)
 
 def client.stream.concurrent(~H: HTTP.CStreamEv -> HTTP.CStreamOut, +host: String, +port: U32, +reqs: List<&2, HTTP.Request>) ->
@@ -6037,11 +6055,11 @@ def client.exch_once(+host: String, +port: U32, +req: HTTP.Request, +insecure: B
   match insecure:
     case True{}:
       do IO<Result<&1, &1, U32 & String, HTTP.Response>>:
-        pre : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.connect_insecure(host, port)
+        pre : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.conn_insecure(host, port)
         client.exch_once.conn(pre, host, port, req)
     case False{}:
       do IO<Result<&1, &1, U32 & String, HTTP.Response>>:
-        pre : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.connect(host, port)
+        pre : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.conn_secure(host, port)
         client.exch_once.conn(pre, host, port, req)
 
 # The URL reader and the response projections live in the core
@@ -6243,13 +6261,13 @@ def client.on.conn(conn: Result<&1, &1, U32 & String, Socket & HTTP.CliSt>, +hos
 def client.on(+host: String, +port: U32, +reqs: List<&2, HTTP.Request>) ->
   IO(Result<&1, &1, U32 & String, List<&2, HTTP.Response>>):
   do IO<Result<&1, &1, U32 & String, List<&2, HTTP.Response>>>:
-    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.connect(host, port)
+    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.conn_secure(host, port)
     client.on.conn(conn, host, port, reqs)
 
 def client.on_insecure(+host: String, +port: U32, +reqs: List<&2, HTTP.Request>) ->
   IO(Result<&1, &1, U32 & String, List<&2, HTTP.Response>>):
   do IO<Result<&1, &1, U32 & String, List<&2, HTTP.Response>>>:
-    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.connect_insecure(host, port)
+    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.conn_insecure(host, port)
     client.on.conn(conn, host, port, reqs)
 
 # The buffered concurrent lane (TASK-058 phase 3.5). The loop runs in
@@ -6315,13 +6333,13 @@ def client.concurrent.conn(~H: HTTP.Response -> U32, conn: Result<&1, &1, U32 & 
 def client.concurrent(~H: HTTP.Response -> U32, +host: String, +port: U32, +reqs: List<&2, HTTP.Request>) ->
   IO(Result<&1, &1, U32 & String, U32>):
   do IO<Result<&1, &1, U32 & String, U32>>:
-    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.connect(host, port)
+    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.conn_secure(host, port)
     client.concurrent.conn(~H, conn, host, port, reqs)
 
 def client.concurrent_insecure(~H: HTTP.Response -> U32, +host: String, +port: U32, +reqs: List<&2, HTTP.Request>) ->
   IO(Result<&1, &1, U32 & String, U32>):
   do IO<Result<&1, &1, U32 & String, U32>>:
-    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.connect_insecure(host, port)
+    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- client.conn_insecure(host, port)
     client.concurrent.conn(~H, conn, host, port, reqs)
 
 # The answer queue of the buffered server form (TASK-072). The lane reads

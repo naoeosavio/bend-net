@@ -2,7 +2,7 @@
 # window (task-042 phase 2, bug 4 of the audit).
 #
 # The peer is a canned H2 client: it upgrades through
-# HTTP2.client.connect_insecure (preface + SETTINGS + ALPN check) and
+# HTTP2.client.conn_insecure (preface + SETTINGS + ALPN check) and
 # then, by hand, sends HEADERS(POST /early, no END_STREAM), one
 # 65535-byte DATA frame -- the whole default connection window of RFC
 # 9113 section 6.9.2, so the peer wants to send more and cannot -- and a
@@ -340,7 +340,7 @@ def peer_conn(conn: Result<&1, &1, U32 & String, Socket & HTTP.CliSt>, +port: U3
 
 def client(+port: U32) -> IO(U32):
   do IO<U32>:
-    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.connect_insecure(HOST(), port)
+    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.conn_insecure(HOST(), port)
     peer_conn(conn, port)
 
 def server_side(l: Listener) -> IO(String):

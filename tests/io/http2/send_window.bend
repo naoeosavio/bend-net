@@ -155,7 +155,7 @@ def snd_conn(conn: Result<&1, &1, U32 & String, Socket & HTTP.CliSt>) -> IO(U32)
 def snd_side(port: U32) -> IO(U32):
   do IO<U32>:
     conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <-
-      HTTP2.client.connect_insecure(HOST(), port)
+      HTTP2.client.conn_insecure(HOST(), port)
     snd_conn(conn)
 
 # --- the peer: preface, SETTINGS plus GRANT, then the frame score -----

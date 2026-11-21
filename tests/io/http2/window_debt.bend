@@ -400,7 +400,7 @@ def cli_conn(conn: Result<&1, &1, U32 & String, Socket & HTTP.CliSt>, +port: U32
 
 def cli_go(+port: U32) -> IO(Unit):
   do IO<Unit>:
-    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.connect_insecure(HOST(), port)
+    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.conn_insecure(HOST(), port)
     cli_conn(conn, port)
 
 def raw_server_pre(pre: Socket & List<&2, U32>) -> IO(U32):

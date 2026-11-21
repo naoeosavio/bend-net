@@ -80,7 +80,7 @@ def conns(n: Nat, +port: U32, +acc: U32) -> IO(U32):
       IO.pure(U32, acc)
     case 1n+t:
       do IO<U32>:
-        conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.connect_insecure(HOST(), port)
+        conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.conn_insecure(HOST(), port)
         a2 : U32 <- conn_a(conn, port, acc)
         conns(t, port, a2)
 

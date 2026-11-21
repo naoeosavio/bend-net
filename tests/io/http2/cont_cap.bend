@@ -2,7 +2,7 @@
 # the fragment list without a limit (task-062 phase 1).
 #
 # Scenario A is the server. The peer is a raw H2 client: it connects
-# through HTTP2.client.connect_insecure (preface, SETTINGS, ALPN) and then
+# through HTTP2.client.conn_insecure (preface, SETTINGS, ALPN) and then
 # sends HEADERS without END_HEADERS plus four 16384-byte CONTINUATIONs
 # against HTTP2.server.concurrent. The block passes the 65536-byte cap on
 # the fourth fragment, so the server answers GOAWAY(ENHANCE_YOUR_CALM 11)
@@ -200,7 +200,7 @@ def peer_conn(conn: Result<&1, &1, U32 & String, Socket & HTTP.CliSt>) -> IO(U32
 
 def peer(+port: U32) -> IO(U32):
   do IO<U32>:
-    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.connect_insecure(HOST(), port)
+    conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.conn_insecure(HOST(), port)
     peer_conn(conn)
 
 # Scenario B: a canned server floods the real client.

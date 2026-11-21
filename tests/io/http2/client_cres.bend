@@ -233,7 +233,7 @@ def mix_all(b, b2):
     c1 : Chan(String) <- IO.fork(String, server_mix(l1))
     c2 : Chan(String) <- IO.fork(String, server_batch(l2))
     conn : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <-
-      HTTP2.client.connect_insecure(HOST(), port1)
+      HTTP2.client.conn_insecure(HOST(), port1)
     +s1 : U32 <- mix_req1(conn, 0)
     +s2 : U32 <- batch_buf(p2)
     +s3 : U32 <- batch_str(p2)

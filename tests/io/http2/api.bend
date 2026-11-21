@@ -8,17 +8,26 @@
 # x_* leaf. The tests may call a leaf, but a caller of the library calls
 # an entry, and docs/h2-api.md records the same split.
 #
-# Version: 1 (see docs/h2-api.md). Adding an entry keeps the version.
+# Version: 2 (see docs/h2-api.md). Adding an entry keeps the version.
 # Removing or reshaping one raises it.
 import Base
 import ../../../lib/http.bend as HTTP
 import ../../../lib/http2.bend as HTTP2
 
-def api_client_connect(+host: String, +port: U32) -> IO(Result<&1, &1, U32 & String, Socket & HTTP.CliSt>):
+def api_client_connect(+host: String, +port: U32) -> IO(Result<&1, &1, U32 & String, Socket>):
   HTTP2.client.connect(host, port)
 
-def api_client_connect_insecure(+host: String, +port: U32) -> IO(Result<&1, &1, U32 & String, Socket & HTTP.CliSt>):
+def api_client_connect_secure(+host: String, +port: U32) -> IO(Result<&1, &1, U32 & String, Socket>):
+  HTTP2.client.connect_secure(host, port)
+
+def api_client_connect_insecure(+host: String, +port: U32) -> IO(Result<&1, &1, U32 & String, Socket>):
   HTTP2.client.connect_insecure(host, port)
+
+def api_client_conn_secure(+host: String, +port: U32) -> IO(Result<&1, &1, U32 & String, Socket & HTTP.CliSt>):
+  HTTP2.client.conn_secure(host, port)
+
+def api_client_conn_insecure(+host: String, +port: U32) -> IO(Result<&1, &1, U32 & String, Socket & HTTP.CliSt>):
+  HTTP2.client.conn_insecure(host, port)
 
 def api_client_once(+host: String, +port: U32, +req: HTTP.Request) -> IO(Result<&1, &1, U32 & String, HTTP.Response>):
   HTTP2.client.once(host, port, req)

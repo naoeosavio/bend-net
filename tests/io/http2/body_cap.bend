@@ -246,9 +246,9 @@ def peer(mode: U32, r: Result<&1, &1, U32 & String, Socket & HTTP.CliSt>) -> IO(
 # Two connections in order: the at-cap body, then the over-cap byte.
 def peer_two(+port: U32) -> IO(U32):
   do IO<U32>:
-    c1 : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.connect_insecure(HOST(), port)
+    c1 : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.conn_insecure(HOST(), port)
     a : U32 <- peer(0, c1)
-    c2 : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.connect_insecure(HOST(), port)
+    c2 : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.conn_insecure(HOST(), port)
     b : U32 <- peer(1, c2)
     IO.pure(U32, U32.add(a, b))
 

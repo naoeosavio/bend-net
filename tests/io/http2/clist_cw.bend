@@ -37,7 +37,7 @@ def b2u(b: Bool) -> U32:
       0
 
 def st_new() -> HTTP.CliSt:
-  HTTP.CliSt{1, HTTP2.x_tab.empty(), True{}, 65535, PIW()}
+  HTTP.CliSt{1, HTTP2.x_tab.empty(), 65535, PIW()}
 
 def main() -> IO(U32):
   do IO<U32>:

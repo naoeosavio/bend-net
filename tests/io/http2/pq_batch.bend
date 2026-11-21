@@ -241,13 +241,13 @@ def peer_conn(conn: Result<&1, &1, U32 & String, Socket & HTTP.CliSt>, +stage: U
 
 def peer_go(+port: U32) -> IO(U32):
   do IO<U32>:
-    c1 : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.connect_insecure(HOST(), port)
+    c1 : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.conn_insecure(HOST(), port)
     +a : U32 <- peer_conn(c1, 0)
-    c2 : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.connect_insecure(HOST(), port)
+    c2 : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.conn_insecure(HOST(), port)
     +b2 : U32 <- peer_conn(c2, 1)
-    c3 : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.connect_insecure(HOST(), port)
+    c3 : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.conn_insecure(HOST(), port)
     +c3s : U32 <- peer_conn(c3, 2)
-    c4 : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.connect_insecure(HOST(), port)
+    c4 : Result<&1, &1, U32 & String, Socket & HTTP.CliSt> <- HTTP2.client.conn_insecure(HOST(), port)
     +c4s : U32 <- peer_conn(c4, 3)
     +score : U32 = U32.add(a, U32.add(b2, U32.add(c3s, c4s)))
     w : Unit <- IO.print(U32.show(score))
