@@ -83,8 +83,11 @@ def body(+n: Nat) -> List<&2, U32>:
 # it accumulates (x_read.done appends onto it) and a single 65535-byte
 # frame overflows the machine stack around 26k nodes. fuel counts the
 # hops left (two per frame: send, then continue); ph 0 continues after a
-# send, ph 1 sends the next slice. One self-recursive def, no mutual
-# recursion, and the fuel shrinks first, so termination is structural.
+# send, ph 1 sends the next slice. The last slice carries END_STREAM:
+# the lane only flushes sub-half-window connection credit on a body end,
+# so an unterminated body would leave the tail pending forever. One
+# self-recursive def, no mutual recursion, and the fuel shrinks first,
+# so termination is structural.
 def body_send(fuel: Nat, ph: U32, m: Socket & Result<&1, &1, U32 & String, Unit>, +body: List<&2, U32>) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
   match fuel:
     case 0n:
@@ -104,9 +107,11 @@ def body_send(fuel: Nat, ph: U32, m: Socket & Result<&1, &1, U32 & String, Unit>
             case Fail{e}:
               IO.pure(Socket & Result<&1, &1, U32 & String, Unit>, (s1, Fail{e}))
             case Done{u}:
+              +rest : List<&2, U32> = HTTP.x_drop32(SLICE(), body)
+              +fin : U32 = U32.mul(b2u(List.is_empty(&2, U32, rest)), HTTP2.x_f_end_stream())
               do IO<Socket & Result<&1, &1, U32 & String, Unit>>:
-                sent : Socket & Result<&1, &1, U32 & String, Unit> <- HTTP2.x_send_frame(s1, HTTP2.x_t_data(), 0, 1, HTTP.x_take32(SLICE(), body))
-                body_send(p, 0, sent, HTTP.x_drop32(SLICE(), body))
+                sent : Socket & Result<&1, &1, U32 & String, Unit> <- HTTP2.x_send_frame(s1, HTTP2.x_t_data(), fin, 1, HTTP.x_take32(SLICE(), body))
+                body_send(p, 0, sent, rest)
 
 # Server: answer every head early. The body of the first request is
 # discarded by the loop, never handed to this handler.

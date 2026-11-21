@@ -123,15 +123,58 @@ def srv_idle_from(m: Socket & Result<&1, &1, U32 & String, Unit>) -> IO(Unit):
     case Fail{e}:
       TLS.tls_close(s)
     case Done{u}:
-      srv_idle((s, HTTP.GotErr{0, "next"}))
+      do IO<Unit>:
+        got2 : Socket & HTTP.Got <- HTTP2.x_read_frame(s, Nil{})
+        srv_idle(got2)
 
-def srv_go(sock: Socket, +scen: U32) -> IO(Unit):
+# The client preface the canned server drains before it answers: the
+# 24-byte magic and the client SETTINGS. A server that reads frames
+# without draining it parses the magic as a frame header, fails 413 and
+# closes the connection, so the client answers 616 "tls error" instead of
+# the reset. The drain drops the bytes (the idle loop discards every
+# frame anyway). Mold: the srv_pre of the sibling canned servers.
+@unsafe
+def srv_pre_app(r: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +acc: List<&2, U32>) -> Socket & List<&2, U32>:
+  match r:
+    case (s, Fail{e}):
+      (s, acc)
+    case (s, Done{+chunk}):
+      (s, List.append(&2, U32, acc, chunk))
+
+def srv_pre_whole(+acc: List<&2, U32>) -> Bool:
+  U32.is_ge(HTTP.x_len32(acc), 24)
+
+@unsafe
+def srv_pre(fuel: Nat, got: Socket & List<&2, U32>) -> IO(Socket & List<&2, U32>):
+  match got:
+    case (s, +acc):
+      srv_pre_go(fuel, srv_pre_whole(acc), s, acc)
+
+@unsafe
+def srv_pre_go(fuel: Nat, whole: Bool, s: Socket, +acc: List<&2, U32>) -> IO(Socket & List<&2, U32>):
+  match fuel whole:
+    case _ True{}:
+      IO.pure(Socket & List<&2, U32>, (s, HTTP.x_drop32(24, acc)))
+    case 0n _:
+      IO.pure(Socket & List<&2, U32>, (s, acc))
+    case 1n+f _:
+      do IO<Socket & List<&2, U32>>:
+        r : Socket & Result<&1, &1, U32 & String, List<&2, U32>> <- TLS.tls_recv_bytes(s, 16384)
+        srv_pre(f, srv_pre_app(r, acc))
+
+def srv_go_after(pre: Socket & List<&2, U32>, +scen: U32) -> IO(Unit):
+  (s0, +rest) = pre
   do IO<Unit>:
     set : Socket & Result<&1, &1, U32 & String, Unit> <-
-      HTTP2.x_send_frame(sock, HTTP2.x_t_settings(), 0, 0, HTTP2.x_settings_initial_pay())
+      HTTP2.x_send_frame(s0, HTTP2.x_t_settings(), 0, 0, HTTP2.x_settings_initial_pay())
     rst : Socket & Result<&1, &1, U32 & String, Unit> <-
       HTTP2.x_send_rst(sent_sock(set), rst_sid(scen), CANCEL())
     srv_idle_from(rst)
+
+def srv_go(sock: Socket, +scen: U32) -> IO(Unit):
+  do IO<Unit>:
+    pre : Socket & List<&2, U32> <- srv_pre(64n, (sock, Nil{}))
+    srv_go_after(pre, scen)
 
 # One accept per scenario, in client call order.
 def srv_conn(m: Listener & Result<&1, &1, U32 & String, Socket>, +scen: U32) -> IO(Listener):

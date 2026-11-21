@@ -1,17 +1,18 @@
-# io (stray_data): a DATA frame of a stream the ledger does not
-# hold must not close the connection (task-062 phase 2, finding 2).
+# io (stray_data): a DATA frame of a stream that was never opened
+# is a connection error (RFC 9113 section 5.1).
 #
-# The server is HTTP2.server.concurrent with an echo handler, so the
-# buffered lane parks the request of stream 1 and answers it on its DATA.
-# The peer sends, in order: HEADERS(1, no END_STREAM), DATA(3, END_STREAM)
-# -- a stream that was never opened -- and DATA(1, END_STREAM).
-# The server must credit the connection window of the stray five bytes
-# (WINDOW_UPDATE, sid 0, increment 5), read on, and answer stream 1 with
-# 200. Before the fix the buffered act table answered 4 for a DATA with no
-# slot, no arm matched 4, and the connection closed: stream 1 never got an
-# answer.
+# The server is HTTP2.server.concurrent with an echo handler. The peer
+# sends, in order: HEADERS(1, no END_STREAM), DATA(3, END_STREAM) -- a
+# stream that was never opened -- and DATA(1, END_STREAM). The server
+# must answer GOAWAY with code PROTOCOL_ERROR (last-stream-id 0) and
+# close: a frame above the last stream id is on an idle stream, which
+# can never be answered. This supersedes the task-062 tolerance pin for
+# never-opened streams (the facade answered them with credit and kept
+# reading); the lane is strict on purpose, like dispatch s2 and the
+# h2spec 5.1 run. Discarded bodies of ANSWERED streams are still
+# credited and kept alive -- that half is pinned by early.bend.
 #
-# Score: the credit plus the answer, golden 2.
+# Score: the GOAWAY plus the close, golden 2.
 import Base
 import ../../../lib/tcp.bend as TCP
 import ../../../lib/tls.bend as TLS
@@ -40,11 +41,11 @@ def REAL_SID() -> U32:
 def STRAY_LEN() -> U32:
   5
 
-# Acc bits: the credit, the answer.
-def ACC_WU() -> U32:
+# Acc bits: the GOAWAY, the close.
+def ACC_GOAWAY() -> U32:
   1
 
-def ACC_RESP() -> U32:
+def ACC_CLOSE() -> U32:
   2
 
 # Frames the peer reads before it gives up.
@@ -71,7 +72,7 @@ def sent_seed(m: Socket & Result<&1, &1, U32 & String, Unit>) -> Socket & HTTP.G
       (s, HTTP.GotErr{0, "next"})
 
 def acc_full() -> U32:
-  (ACC_WU() + ACC_RESP() : U32)
+  (ACC_GOAWAY() + ACC_CLOSE() : U32)
 
 def is_full(+acc: U32) -> Bool:
   U32.is_eq(U32.and(acc, acc_full()), acc_full())
@@ -84,33 +85,19 @@ def next_phase(is_done: Bool) -> U32:
     case False{}:
       0
 
-# One point per bit: the credit and the answer, whatever repeats them.
+# One point per bit: the GOAWAY and the close, whatever repeats them.
 def score_of(+acc: U32) -> U32:
-  U32.add(b2u(U32.is_eq(U32.and(acc, ACC_WU()), ACC_WU())), b2u(U32.is_eq(U32.and(acc, ACC_RESP()), ACC_RESP())))
+  U32.add(b2u(U32.is_eq(U32.and(acc, ACC_GOAWAY()), ACC_GOAWAY())), b2u(U32.is_eq(U32.and(acc, ACC_CLOSE()), ACC_CLOSE())))
 
-# The connection-level credit of the stray bytes: WINDOW_UPDATE, sid 0,
-# increment STRAY_LEN.
-def wu_ok(+sid: U32, +payload: List<&2, U32>) -> U32:
-  U32.mul(b2u(U32.is_eq(sid, 0)), U32.mul(b2u(U32.is_eq(HTTP.x_len32(payload), 4)), b2u(U32.is_eq(HTTP2.x_be32_rd(payload), STRAY_LEN()))))
-
-# A HEADERS answer of REAL_SID with :status 200.
-def resp_ok(dec: Result<&1, &1, U32 & String, HTTP.Head & HTTP.Tab>) -> U32:
-  match dec:
-    case Fail{e}:
-      0
-    case Done{value}:
-      match value:
-        case (head, tab):
-          match head:
-            case HTTP.Head{+status, +headers}:
-              b2u(U32.is_eq(status, 200))
+# GOAWAY with last-stream-id 0 and code PROTOCOL_ERROR: the lane's
+# answer to a frame on an idle stream.
+def goaway_ok(+sid: U32, +payload: List<&2, U32>) -> U32:
+  U32.mul(b2u(U32.is_eq(sid, 0)), U32.mul(b2u(U32.is_eq(HTTP.x_len32(payload), 8)), U32.mul(b2u(U32.is_eq(HTTP2.x_be32_rd(payload), 0)), b2u(U32.is_eq(HTTP2.x_be32_rd(HTTP.x_drop32(4, payload)), 1)))))
 
 def acc_add(+acc: U32, +typ: U32, +sid: U32, +payload: List<&2, U32>) -> U32:
   match typ:
-    case 8:
-      (acc + wu_ok(sid, payload) : U32)
-    case 1:
-      (acc + resp_ok(HTTP2.x_resp.decode(payload, HTTP2.x_tab.empty())) : U32)
+    case 7:
+      (acc + goaway_ok(sid, payload) : U32)
     case _:
       acc
 
@@ -134,7 +121,7 @@ def peer_read(fuel: Nat, ph: U32, got: Socket & HTTP.Got, +buf: List<&2, U32>, +
           (s1, g1) = got
           match g1:
             case HTTP.GotErr{code, msg}:
-              IO.pure(Socket & U32, stop_at(got, acc))
+              IO.pure(Socket & U32, stop_at(got, U32.or(acc, ACC_CLOSE())))
             case HTTP.GotOk{+frame, +buf2}:
               match frame:
                 case HTTP.Frame{+typ, +flags, +sid,+flen, +payload}:
@@ -166,7 +153,7 @@ def real_sent(m: Socket & Result<&1, &1, U32 & String, Unit>) -> IO(U32):
   (s, r) = m
   match r:
     case Fail{e}:
-      peer_done((s, 0))
+      peer_go((s, Done{Unit{}}))
     case Done{u}:
       do IO<U32>:
         body : List<&2, U32> = HTTP.x_str_bytes(hello())
@@ -178,7 +165,7 @@ def stray_sent(m: Socket & Result<&1, &1, U32 & String, Unit>) -> IO(U32):
   (s, r) = m
   match r:
     case Fail{e}:
-      peer_done((s, 0))
+      real_sent((s, Done{Unit{}}))
     case Done{u}:
       do IO<U32>:
         body : List<&2, U32> = HTTP.x_str_bytes(hello())

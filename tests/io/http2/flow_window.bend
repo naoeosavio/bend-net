@@ -110,9 +110,12 @@ def next_phase(is_done: Bool) -> U32:
 def score_of(+acc: U32) -> U32:
   U32.add(b2u(U32.is_eq(U32.and(acc, ACC_WU()), ACC_WU())), U32.add(b2u(U32.is_eq(U32.and(acc, ACC_HEAD()), ACC_HEAD())), b2u(U32.is_eq(U32.and(acc, ACC_BODY()), ACC_BODY()))))
 
-# WINDOW_UPDATE on the stream, increment DECLARED.
+# WINDOW_UPDATE of DECLARED on either window: the lane credits the
+# connection on a body end and skips the stream half (the peer sends no
+# more DATA on that stream), while the old facade credited both. Either
+# one proves the declared-length accounting of RFC 9113 section 6.9.1.
 def wu_ok(+sid: U32, +payload: List<&2, U32>) -> U32:
-  U32.mul(b2u(U32.is_eq(sid, 1)), b2u(U32.is_eq(HTTP2.x_be32_rd(payload), DECLARED())))
+  U32.mul(b2u(Bool.or(U32.is_eq(sid, 0), U32.is_eq(sid, 1))), b2u(U32.is_eq(HTTP2.x_be32_rd(payload), DECLARED())))
 
 def head_ok(dec: Result<&1, &1, U32 & String, HTTP.Head & HTTP.Tab>) -> U32:
   match dec:

@@ -4326,13 +4326,13 @@ def x_wu.bytes(cpend: U32, spend: List<&2, Pnd>, +sid: U32, +flen: U32, +is_end:
 # The connection credit of a DATA frame of a stream that is gone: the
 # stream window is meaningless, but the bytes still count against the
 # connection window (RFC 9113 section 6.9.1).
-def x_wu.stray_cpend(cpend: U32, +flen: U32) -> U32:
+def x_wu.stray_cpend(cpend: U32, +flen: U32, is_end: Bool) -> U32:
   +cp1 : U32 = x_wu.cp1(cpend, flen)
-  x_wu.reset_cp(x_wu.flush_cp(cp1, False{}), cp1)
+  x_wu.reset_cp(x_wu.flush_cp(cp1, is_end), cp1)
 
-def x_wu.stray_bytes(cpend: U32, +flen: U32) -> List<&2, U32>:
+def x_wu.stray_bytes(cpend: U32, +flen: U32, is_end: Bool) -> List<&2, U32>:
   +cp1 : U32 = x_wu.cp1(cpend, flen)
-  x_wu.build(x_wu.flush_cp(cp1, False{}), False{}, cp1, 0, 0)
+  x_wu.build(x_wu.flush_cp(cp1, is_end), False{}, cp1, 0, 0)
 
 # The credit helpers of a DATA frame that the send pump already credited
 # (x_f_paid). The frame adds nothing to either window, and an END_STREAM
@@ -4368,19 +4368,19 @@ def x_wu.spend_skip(is_paid: Bool, spend: List<&2, Pnd>, +sid: U32, +flen: U32, 
     case False{}:
       x_wu.next_spend(spend, sid, flen, is_end)
 
-def x_wu.stray_bytes_skip(is_paid: Bool, cpend: U32, +flen: U32) -> List<&2, U32>:
+def x_wu.stray_bytes_skip(is_paid: Bool, cpend: U32, +flen: U32, is_end: Bool) -> List<&2, U32>:
   match is_paid:
     case True{}:
       Nil{}
     case False{}:
-      x_wu.stray_bytes(cpend, flen)
+      x_wu.stray_bytes(cpend, flen, is_end)
 
-def x_wu.stray_cpend_skip(is_paid: Bool, cpend: U32, +flen: U32) -> U32:
+def x_wu.stray_cpend_skip(is_paid: Bool, cpend: U32, +flen: U32, is_end: Bool) -> U32:
   match is_paid:
     case True{}:
       cpend
     case False{}:
-      x_wu.stray_cpend(cpend, flen)
+      x_wu.stray_cpend(cpend, flen, is_end)
 
 def x_send_rst(sock: Socket, +sid: U32, +code: U32) ->
   IO(Socket & Result<&1, &1, U32 & String, Unit>):
@@ -5623,10 +5623,11 @@ def client.loop(~S: HTTP.StreamEv -> HTTP.StreamOut, ~C: HTTP.CStreamEv -> HTTP.
             case 17:
               do IO<Socket & Result<&1, &1, U32 & String, CRes>>:
                 +pay17 : Bool = x_pdc.paid(pdc)
-                +wb17 : List<&2, U32> = x_wu.stray_bytes_skip(pay17, cpend, flen)
+                +fin17 : Bool = U32.is_eq(end, 1)
+                +wb17 : List<&2, U32> = x_wu.stray_bytes_skip(pay17, cpend, flen, fin17)
                 got17 : Socket & HTTP.Got <- x_wu.send(got, buf, wb17)
                 rst : Socket & Result<&1, &1, U32 & String, Unit> <- x_send_rst(httpx.got_sock(got17), sid2, 8)
-                client.loop(~S, ~C, mode, client_conc.finish_next(pending), httpx.sent(rst), buf, tab, exp, client_cstream.tombstone(slots, sid2), x_wu.stray_cpend_skip(pay17, cpend, flen), x_wu.del(spend, sid2), cw, piw, client_conc.pending_dec(pending), high, head, ok, total, fins, 0, 0, 0, Nil{}, 0, 0, 0, Act{4, r5, c5}, x_pdc.dec(pdc))
+                client.loop(~S, ~C, mode, client_conc.finish_next(pending), httpx.sent(rst), buf, tab, exp, client_cstream.tombstone(slots, sid2), x_wu.stray_cpend_skip(pay17, cpend, flen, fin17), x_wu.del(spend, sid2), cw, piw, client_conc.pending_dec(pending), high, head, ok, total, fins, 0, 0, 0, Nil{}, 0, 0, 0, Act{4, r5, c5}, x_pdc.dec(pdc))
             case _:
               client.loop.fail_t(got, 502, "data")
     case 6:
@@ -5683,9 +5684,10 @@ def client.loop(~S: HTTP.StreamEv -> HTTP.StreamOut, ~C: HTTP.CStreamEv -> HTTP.
             case _:
               do IO<Socket & Result<&1, &1, U32 & String, CRes>>:
                 +pay10 : Bool = x_pdc.paid(pdc)
-                +wb10 : List<&2, U32> = x_wu.stray_bytes_skip(pay10, cpend, flen)
+                +fin10 : Bool = U32.is_eq(end, 1)
+                +wb10 : List<&2, U32> = x_wu.stray_bytes_skip(pay10, cpend, flen, fin10)
                 got2 : Socket & HTTP.Got <- x_wu.send(got, buf, wb10)
-                client.loop(~S, ~C, mode, 0, got2, buf, tab, exp, slots, x_wu.stray_cpend_skip(pay10, cpend, flen), x_wu.del(spend, sid2), cw, piw, pending, high, head, ok, total, fins, 0, 0, 0, Nil{}, 0, 0, 0, Act{4, r10, c10}, x_pdc.dec(pdc))
+                client.loop(~S, ~C, mode, 0, got2, buf, tab, exp, slots, x_wu.stray_cpend_skip(pay10, cpend, flen, fin10), x_wu.del(spend, sid2), cw, piw, pending, high, head, ok, total, fins, 0, 0, 0, Nil{}, 0, 0, 0, Act{4, r10, c10}, x_pdc.dec(pdc))
     case 11:
       do IO<Socket & Result<&1, &1, U32 & String, CRes>>:
         +wbz : List<&2, U32> = x_wu.bytes(cpend, spend, sid2, 0, True{})
@@ -6934,37 +6936,42 @@ def server.loop(~H: HTTP.SrvEv -> HTTP.SrvOut, ~B: HTTP.Request -> IO(HTTP.Respo
         case 8:
           do IO<Unit>:
             +pay8 : Bool = x_pdc.paid(pdc)
-            +wb8 : List<&2, U32> = x_wu.stray_bytes_skip(pay8, cpend, flen)
+            +fin8 : Bool = U32.is_eq(end, 1)
+            +wb8 : List<&2, U32> = x_wu.stray_bytes_skip(pay8, cpend, flen, fin8)
             got8 : Socket & HTTP.Got <- x_wu.send((sb2, gb2), buf, wb8)
-            server.loop(~H, ~B, form, mode, last, 0, got8, slots, x_wu.stray_cpend_skip(pay8, cpend, flen), spend, cw, iw, fends, buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), x_pdc.dec(pdc), pq)
+            server.loop(~H, ~B, form, mode, last, 0, got8, slots, x_wu.stray_cpend_skip(pay8, cpend, flen, fin8), spend, cw, iw, fends, buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), x_pdc.dec(pdc), pq)
         case 2:
           do IO<Unit>:
             +pay2 : Bool = x_pdc.paid(pdc)
-            +wb2 : List<&2, U32> = x_wu.stray_bytes_skip(pay2, cpend, flen)
+            +fin2 : Bool = U32.is_eq(end, 1)
+            +wb2 : List<&2, U32> = x_wu.stray_bytes_skip(pay2, cpend, flen, fin2)
             got2 : Socket & HTTP.Got <- x_wu.send((sb2, gb2), buf, wb2)
             sent : Socket & Result<&1, &1, U32 & String, Unit> <- x_send_rst(httpx.got_sock(got2), sid2, 8)
-            server.loop(~H, ~B, form, mode, last, 0, httpx.sent(sent), ledger.del(slots, sid2), x_wu.stray_cpend_skip(pay2, cpend, flen), x_wu.del(spend, sid2), cw, iw, ledger.fdel(fends, sid2), buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), x_pdc.dec(pdc), pq)
+            server.loop(~H, ~B, form, mode, last, 0, httpx.sent(sent), ledger.del(slots, sid2), x_wu.stray_cpend_skip(pay2, cpend, flen, fin2), x_wu.del(spend, sid2), cw, iw, ledger.fdel(fends, sid2), buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), x_pdc.dec(pdc), pq)
         case 16:
           do IO<Unit>:
             +pay16 : Bool = x_pdc.paid(pdc)
-            +wb16 : List<&2, U32> = x_wu.stray_bytes_skip(pay16, cpend, flen)
+            +fin16 : Bool = U32.is_eq(end, 1)
+            +wb16 : List<&2, U32> = x_wu.stray_bytes_skip(pay16, cpend, flen, fin16)
             got16 : Socket & HTTP.Got <- x_wu.send((sb2, gb2), buf, wb16)
             sent16 : Socket & Result<&1, &1, U32 & String, Unit> <- x_send_rst(httpx.got_sock(got16), sid2, 5)
-            server.loop(~H, ~B, form, mode, last, 0, httpx.sent(sent16), ledger.del(slots, sid2), x_wu.stray_cpend_skip(pay16, cpend, flen), spend, cw, iw, ledger.fdel(fends, sid2), buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), x_pdc.dec(pdc), server.pq.del(pq, sid2))
+            server.loop(~H, ~B, form, mode, last, 0, httpx.sent(sent16), ledger.del(slots, sid2), x_wu.stray_cpend_skip(pay16, cpend, flen, fin16), spend, cw, iw, ledger.fdel(fends, sid2), buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), x_pdc.dec(pdc), server.pq.del(pq, sid2))
         case 14:
           do IO<Unit>:
             +pay14 : Bool = x_pdc.paid(pdc)
-            +wb14 : List<&2, U32> = x_wu.stray_bytes_skip(pay14, cpend, flen)
+            +fin14 : Bool = U32.is_eq(end, 1)
+            +wb14 : List<&2, U32> = x_wu.stray_bytes_skip(pay14, cpend, flen, fin14)
             got14 : Socket & HTTP.Got <- x_wu.send((sb2, gb2), buf, wb14)
             sent14 : Socket & Result<&1, &1, U32 & String, Unit> <- x_send_rst(httpx.got_sock(got14), sid2, 1)
-            server.loop(~H, ~B, form, mode, last, 0, httpx.sent(sent14), ledger.del(slots, sid2), x_wu.stray_cpend_skip(pay14, cpend, flen), spend, cw, iw, ledger.fdel(fends, sid2), buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), x_pdc.dec(pdc), pq)
+            server.loop(~H, ~B, form, mode, last, 0, httpx.sent(sent14), ledger.del(slots, sid2), x_wu.stray_cpend_skip(pay14, cpend, flen, fin14), spend, cw, iw, ledger.fdel(fends, sid2), buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), x_pdc.dec(pdc), pq)
         case 7:
           do IO<Unit>:
             +pay7 : Bool = x_pdc.paid(pdc)
-            +wb7 : List<&2, U32> = x_wu.stray_bytes_skip(pay7, cpend, flen)
+            +fin7 : Bool = U32.is_eq(end, 1)
+            +wb7 : List<&2, U32> = x_wu.stray_bytes_skip(pay7, cpend, flen, fin7)
             got7 : Socket & HTTP.Got <- x_wu.send((sb2, gb2), buf, wb7)
             rst : Socket & Result<&1, &1, U32 & String, Unit> <- x_send_rst(httpx.got_sock(got7), sid2, 8)
-            server.loop(~H, ~B, form, mode, last, 0, httpx.sent(rst), ledger.del(slots, sid2), x_wu.stray_cpend_skip(pay7, cpend, flen), x_wu.del(spend, sid2), cw, iw, ledger.fdel(fends, sid2), buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), x_pdc.dec(pdc), pq)
+            server.loop(~H, ~B, form, mode, last, 0, httpx.sent(rst), ledger.del(slots, sid2), x_wu.stray_cpend_skip(pay7, cpend, flen, fin7), x_wu.del(spend, sid2), cw, iw, ledger.fdel(fends, sid2), buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), x_pdc.dec(pdc), pq)
         case _:
           httpx.close_got((sb2, gb2))
     case 6:

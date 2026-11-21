@@ -3,8 +3,8 @@
 #
 # Pure checks, no IO:
 #   * the table-size update [32] no longer becomes a phantom Hdr{"", ""}:
-#     [32, 130, 132, 64, 1, 120, 1, 121] decodes to method GET, path / and
-#     exactly the field x: y;
+#     [32, 135, 130, 132, 64, 1, 120, 1, 121] decodes to method GET,
+#     path / and exactly the field x: y;
 #   * [32, 130] has :method but no :path, so the request decode fails;
 #   * [135, 130, 132] carries :scheme, which is not a field: the header
 #     list stays empty;
@@ -42,10 +42,12 @@ def b2u(b: Bool) -> U32:
 
 # --- pure: the block decoder ---
 
-# 0x20 = table-size update 32, 0x82 = :method GET, 0x84 = :path /,
-# 0x40 = literal with indexing, then x and y.
+# 0x20 = table-size update 32, 0x87 = :scheme https, 0x82 = :method GET,
+# 0x84 = :path /, 0x40 = literal with indexing, then x and y. The update
+# must stay a resize (no phantom Hdr{"", ""}), and the block needs the
+# :scheme the field rules of task-070 require.
 def block_phantom() -> List<&2, U32>:
-  [32, 130, 132, 64, 1, 120, 1, 121]
+  [32, 135, 130, 132, 64, 1, 120, 1, 121]
 
 # :method GET, no :path.
 def block_no_path() -> List<&2, U32>:
