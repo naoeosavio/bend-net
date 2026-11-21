@@ -6,8 +6,10 @@
 #
 # Import as: import ./tcp.bend as TCP (from lib) or
 # import ../../lib/tcp.bend as TCP (from tests/io).
-# Then TCP.send_bytes, TCP.recv_bytes, TCP.recv_frame, TCP.listen_backlog.
+# Then TCP.send_bytes, TCP.recv_bytes, TCP.recv_frame, TCP.listen_backlog,
+# TCP.dial.
 import Base
+import ./dns.bend as DNS
 
 # The accept-queue depth used by listen_backlog: Base's TCP.listen fixes
 # the queue at 16, so a burst of more dials than that makes the kernel
@@ -43,6 +45,25 @@ def recv_bytes(sock: Socket, max: U32) ->
   IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   import "./effs/tcp_recv_bytes.c"
   import "./effs/tcp_recv_bytes.js"
+
+# Resolve-then-connect dial: resolve the name first, then connect to the
+# IPv4. Base's TCP.connect wants the dotted quad — handing it the NAME is
+# EINVAL 22 — while the name still rides the caller's Host header (the H1
+# client entries take host and socket separately). A resolve failure fails
+# with the DNS code (601-605) before any socket exists, so no handle can
+# leak. Mirror of httpx's plain.dial, without the facade.
+def dial.asked(port: U32, r: Result<&1, &1, U32 & String, String>) ->
+  IO(Result<&1, &1, U32 & String, Socket>):
+  match r:
+    case Fail{e}:
+      IO.pure(Result<&1, &1, U32 & String, Socket>, Fail{e})
+    case Done{ip}:
+      TCP.connect(ip, port)
+
+def dial(+host: String, port: U32) -> IO(Result<&1, &1, U32 & String, Socket>):
+  do IO<Result<&1, &1, U32 & String, Socket>>:
+    r : Result<&1, &1, U32 & String, String> <- DNS.resolve(host)
+    dial.asked(port, r)
 
 # Isolates exactly one WebSocket frame: reads the socket until the length
 # prefix says the frame is complete, then answers the frame plus every

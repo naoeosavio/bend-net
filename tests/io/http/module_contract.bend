@@ -14,7 +14,7 @@
 #     until phase 4).
 #
 # It reuses Static.read_bytes (fail-closed cap) and HTTP.x_utf8_decode, the
-# pair tests/io/httpx_site.bend uses for the same job. Paths are relative to
+# pair tests/io/httpx/site.bend uses for the same job. Paths are relative to
 # the repo root, like every golden. Golden 19.
 import Base
 import ../../../lib/http.bend as HTTP
@@ -63,7 +63,7 @@ def main() -> IO(Unit):
     +pkg : String <- slurp("lib/package.bend", CAP())
     +h1src : String <- slurp("lib/http1.bend", CAP())
     +hxs : String <- slurp("lib/httpx.bend", CAP())
-    +urls : String <- slurp("tests/io/httpx_read_url.bend", CAP())
+    +urls : String <- slurp("tests/io/httpx/read_url.bend", CAP())
     +total : U32 =
       (has(readme, "lib/http.bend")
         + has(readme, "lib/http1.bend")

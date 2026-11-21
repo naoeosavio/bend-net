@@ -1793,7 +1793,7 @@ def client.once.fin(~close: Socket -> IO(Unit), out: Socket & Result<&1, &1, U32
 # both offer no ALPN, so the H1 lane owns the protocol. Every entry
 # has a _secure and an _insecure twin over these dials.
 def client.connect(+host: String, +port: U32) -> IO(Result<&1, &1, U32 & String, Socket>):
-  TCP.connect(host, port)
+  TCP.dial(host, port)
 
 def client.connect_secure(+host: String, +port: U32) -> IO(Result<&1, &1, U32 & String, Socket>):
   TLS.tls_connect_noalpn(host, port)
@@ -2494,7 +2494,7 @@ def server.fold.head_go(nbody: Bool, chunked: Bool, +cl: U32) -> U32:
 def server.fold.ans_of(~H: HTTP.SrvEv -> HTTP.SrvOut, +code: U32, +m: String, +p: String, +hs: List<&2, HTTP.Hdr>, nb: Bool, chunked: Bool, +cl: U32, +form: U32) -> U32 & HTTP.Response:
   match form:
     case 0:
-      (server.fold.head_go(nb, chunked, cl), HTTP.Response{0, Nil{}, Nil{}})
+      (Bool.pick(U32, U32.is_eq(code, 0), server.fold.head_go(nb, chunked, cl), code), HTTP.Response{0, Nil{}, Nil{}})
     case _:
       server.stream.head_ans(~H, code, m, p, hs, nb)
 
