@@ -1,4 +1,4 @@
-# io (httpx_h1_expect): the H1 client must skip interim 1xx responses
+# io (expect): the H1 client must skip interim 1xx responses
 # (task-042 phase 4, audit item 6). RFC 9110 section 15.2 lets any number
 # of 1xx heads precede the final response: node's writeEarlyHints (103),
 # Expect: 100-continue (100) and CDNs produce them, and treating one as
@@ -6,7 +6,7 @@
 # interim head implies.
 #
 # Each case is a raw one-shot plaintext server on its own listener; the
-# client is HTTPX.fetch_insecure (the plaintext H1 lane, x_h1.cli.head):
+# client is HTTP1.fetch_insecure (the plaintext H1 lane, x_h1.cli.head):
 #   case 1: 100 Continue + 200 OK, body "hello";
 #   case 2: 103 Early Hints with a Link header + 200 OK;
 #   case 3: 100 Continue + 103 Early Hints + 200 OK (N interim heads).
@@ -14,8 +14,8 @@
 # score was 000; now every case answers the final 200 with "hello",
 # golden 111.
 import Base
-import ../../lib/tcp.bend as TCP
-import ../../lib/httpx.bend as HTTPX
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/http1.bend as HTTP1
 
 def b2u(b: Bool) -> U32:
   match b:
@@ -84,21 +84,21 @@ def case_continue(b: Listener & U32) -> IO(U32):
   (l, port) = b
   do IO<U32>:
     chan : Chan(Unit) <- IO.fork(Unit, server_side(l, "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"))
-    r : Result<&1, &1, (U32 & String), String> <- HTTPX.fetch_insecure("http://127.0.0.1:" ++ U32.show(port) ++ "/")
+    r : Result<&1, &1, (U32 & String), String> <- HTTP1.fetch_insecure("http://127.0.0.1:" ++ U32.show(port) ++ "/")
     return body_ok(r)
 
 def case_hints(b: Listener & U32) -> IO(U32):
   (l, port) = b
   do IO<U32>:
     chan : Chan(Unit) <- IO.fork(Unit, server_side(l, "HTTP/1.1 103 Early Hints\r\nLink: </s.css>; rel=preload\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"))
-    r : Result<&1, &1, (U32 & String), String> <- HTTPX.fetch_insecure("http://127.0.0.1:" ++ U32.show(port) ++ "/")
+    r : Result<&1, &1, (U32 & String), String> <- HTTP1.fetch_insecure("http://127.0.0.1:" ++ U32.show(port) ++ "/")
     return body_ok(r)
 
 def case_two(b: Listener & U32) -> IO(U32):
   (l, port) = b
   do IO<U32>:
     chan : Chan(Unit) <- IO.fork(Unit, server_side(l, "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"))
-    r : Result<&1, &1, (U32 & String), String> <- HTTPX.fetch_insecure("http://127.0.0.1:" ++ U32.show(port) ++ "/")
+    r : Result<&1, &1, (U32 & String), String> <- HTTP1.fetch_insecure("http://127.0.0.1:" ++ U32.show(port) ++ "/")
     return body_ok(r)
 
 def main_go(b1: Listener & U32, b2: Listener & U32, b3: Listener & U32) -> IO(U32):

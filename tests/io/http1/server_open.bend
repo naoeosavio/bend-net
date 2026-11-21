@@ -1,4 +1,4 @@
-# io (http1_server_open): the TASK-081 open server lane (loop.pre.open
+# io (server_open): the TASK-081 open server lane (loop.pre.open
 # feeding server.open) of lib/http1.bend, driven directly, no facade in
 # the path. Seven cases,
 # one connection each: cases 1-6 over plaintext TCP, case 7 over the
@@ -35,10 +35,10 @@
 # 7 rides its secure twin.
 # Golden 7.
 import Base
-import ../../lib/tcp.bend as TCP
-import ../../lib/tls.bend as TLS
-import ../../lib/http1.bend as HTTP1
-import ../../lib/http.bend as HTTP
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/tls.bend as TLS
+import ../../../lib/http1.bend as HTTP1
+import ../../../lib/http.bend as HTTP
 
 def b2u(b: Bool) -> U32:
   match b:

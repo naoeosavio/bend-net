@@ -1,14 +1,15 @@
-# lib (lib_httpx_h1_fetch): HTTPX.fetch_insecure over loopback plus the
-# fail-closed paths. The server is the httpx echo handler on an ephemeral
-# port (found by retry, as in tcp_loopback) via server.on_h1_plain; the
+# lib (fetch): HTTP1.fetch_insecure over loopback plus the
+# fail-closed paths. The server is the http1 echo handler on an ephemeral
+# port (found by retry, as in tcp_loopback) via server.on; the
 # client fetches /echo and must read back the empty body. Port 0 dies in
 # validation (400) and https dies on the TLS dial (refused, no listener),
 # both without touching the net. Ported from the lib/http.bend text lane
 # (task-036 phase 7): the 501 "tls missing" answer retired with it. The
-# handler speaks the facade types: the facade entries want HTTPX.Request.
+# handler speaks the facade types: the facade entries want HTTP.Request.
 import Base
-import ../../lib/tcp.bend as TCP
-import ../../lib/httpx.bend as HTTPX
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/http1.bend as HTTP1
+import ../../../lib/http.bend as HTTP
 
 law b2u:
   for b: Bool
@@ -60,13 +61,13 @@ def chk(r):
 
 # Echo handler on the httpx shape: status 200, no headers, body back.
 law echo_service:
-  for req: HTTPX.Request
-  IO(HTTPX.Response)
+  for req: HTTP.Request
+  IO(HTTP.Response)
 
 def echo_service(req):
   match req:
-    case HTTPX.Request{method, path, headers, body}:
-      IO.pure(HTTPX.Response, HTTPX.Response{200, Nil{}, body})
+    case HTTP.Request{method, path, headers, body}:
+      IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
 
 law listen_retry:
   for port: U32
@@ -102,7 +103,7 @@ law server_side:
 
 def server_side(l):
   do IO<String>:
-    x : Unit <- HTTPX.server.on_h1_plain(~echo_service, l)
+    x : Unit <- HTTP1.server.on(~echo_service, l)
     return "up"
 
 law main_go:
@@ -113,10 +114,10 @@ def main_go(b):
   (l, port) = b
   do IO<U32>:
     chan : Chan(String) <- IO.fork(String, server_side(l))
-    r : Result<&1, &1, (U32 & String), String> <- HTTPX.fetch_insecure("http://127.0.0.1:" ++ U32.show(port) ++ "/echo")
+    r : Result<&1, &1, (U32 & String), String> <- HTTP1.fetch_insecure("http://127.0.0.1:" ++ U32.show(port) ++ "/echo")
     a : U32 <- chk(r)
-    rb : Result<&1, &1, (U32 & String), String> <- HTTPX.fetch_insecure("http://127.0.0.1:0/")
-    rc : Result<&1, &1, (U32 & String), String> <- HTTPX.fetch_insecure("https://127.0.0.1:443/")
+    rb : Result<&1, &1, (U32 & String), String> <- HTTP1.fetch_insecure("http://127.0.0.1:0/")
+    rc : Result<&1, &1, (U32 & String), String> <- HTTP1.fetch_insecure("https://127.0.0.1:443/")
     +total : U32 = (a * 100 + is_fail(rb) * 10 + is_fail(rc) : U32)
     w : Unit <- IO.print(U32.show(total))
     z : Unit <- IO.die(Unit, 0, "")

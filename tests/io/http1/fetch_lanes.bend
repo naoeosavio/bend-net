@@ -1,4 +1,4 @@
-# io (http1_fetch_lanes): the convenience layer of the H1 module
+# io (fetch_lanes): the convenience layer of the H1 module
 # (task-083) against one plain peer and one TLS peer.
 #
 # The lanes dial and close:
@@ -18,9 +18,9 @@
 #
 # Score: 13 lanes, golden 13.
 import Base
-import ../../lib/tcp.bend as TCP
-import ../../lib/http1.bend as HTTP1
-import ../../lib/http.bend as HTTP
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/http1.bend as HTTP1
+import ../../../lib/http.bend as HTTP
 
 def PORT() -> U32:
   18741

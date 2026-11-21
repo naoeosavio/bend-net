@@ -1,4 +1,4 @@
-# io (httpx_h1_reason): the H1 reason phrase table.
+# io (reason): the H1 reason phrase table.
 #
 # x_h1.reason writes the words of the status line, so the table is wire
 # output: "HTTP/1.1 400 Bad Request". task-057 renamed 2000 type and leaf
@@ -9,7 +9,7 @@
 #
 # Answers: one per status. Golden 12.
 import Base
-import ../../lib/http1.bend as HTTP1
+import ../../../lib/http1.bend as HTTP1
 
 law b2u:
   for b: Bool

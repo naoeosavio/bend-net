@@ -1,13 +1,13 @@
-# lib (lib_httpx_h1_server_stream): streaming upload over plaintext H1.
-# Server is HTTPX.server.stream_plain with a pure per-chunk-cap handler
+# lib (server_stream): streaming upload over plaintext H1.
+# Server is HTTP1.server.stream.on with a pure per-chunk-cap handler
 # (cap 3): Head -> Continue; Data "cancel" -> Cancel (close, no response);
 # Data chunk>3 -> RespondEarly 413; Data <=3 -> RespondEarly echo 200.
-# Client is three one-shot HTTPX.request.plain POSTs ("hi" echo 200,
+# Client is three one-shot HTTP1.request.plain POSTs ("hi" echo 200,
 # "hello" early 413, "cancel" closed without response). Golden 111.
 import Base
-import ../../lib/tcp.bend as TCP
-import ../../lib/httpx.bend as HTTPX
-import ../../lib/http.bend as HTTP
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/http1.bend as HTTP1
+import ../../../lib/http.bend as HTTP
 
 law b2u:
   for b: Bool
@@ -119,9 +119,9 @@ law client:
 
 def client(port):
   do IO<U32>:
-    r1 : Result<&1, &1, (U32 & String), HTTP.Response> <- HTTPX.request.plain("127.0.0.1", port, "POST", "/up", Nil{}, HTTP.x_str_bytes("hi"))
-    r2 : Result<&1, &1, (U32 & String), HTTP.Response> <- HTTPX.request.plain("127.0.0.1", port, "POST", "/up", Nil{}, HTTP.x_str_bytes("hello"))
-    r3 : Result<&1, &1, (U32 & String), HTTP.Response> <- HTTPX.request.plain("127.0.0.1", port, "POST", "/up", Nil{}, HTTP.x_str_bytes("cancel"))
+    r1 : Result<&1, &1, (U32 & String), HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"POST", "/up", Nil{}, HTTP.x_str_bytes("hi")})
+    r2 : Result<&1, &1, (U32 & String), HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"POST", "/up", Nil{}, HTTP.x_str_bytes("hello")})
+    r3 : Result<&1, &1, (U32 & String), HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"POST", "/up", Nil{}, HTTP.x_str_bytes("cancel")})
     +total : U32 = (score_echo(r1) * 100 + score_early(r2) * 10 + score_cancel(r3) : U32)
     IO.pure(U32, total)
 
@@ -131,7 +131,7 @@ law server_side:
 
 def server_side(l):
   do IO<String>:
-    x : Unit <- HTTPX.server.stream_plain(~h, l)
+    x : Unit <- HTTP1.server.stream.on(~h, l)
     return "up"
 
 law listen_retry:

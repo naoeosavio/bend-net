@@ -1,13 +1,13 @@
-# lib (lib_httpx_h1_client_stream): streaming download over plaintext H1.
-# Server is the one-shot HTTPX.server.on_h1_plain echo; client is
-# HTTPX.client.stream_plain POST "hello" with a pure Continue handler
+# lib (client_stream): streaming download over plaintext H1.
+# Server is the one-shot HTTP1.server.on echo; client is
+# HTTP1.client.stream.once POST "hello" with a pure Continue handler
 # (no body accumulation, O(1) per chunk). Golden 10 iff total bytes 5,
 # plus 1 iff a cancel-on-head handler reports Fail 8 (close, no RST on
 # this lane) — 11 total.
 import Base
-import ../../lib/tcp.bend as TCP
-import ../../lib/httpx.bend as HTTPX
-import ../../lib/http.bend as HTTP
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/http1.bend as HTTP1
+import ../../../lib/http.bend as HTTP
 
 law b2u:
   for b: Bool
@@ -81,8 +81,8 @@ law client:
 
 def client(port):
   do IO<U32>:
-    r1 : Result<&1, &1, (U32 & String), (U32 & U32)> <- HTTPX.client.stream_plain(~h_all, "127.0.0.1", port, "POST", "/echo", Nil{}, HTTP.x_str_bytes("hello"))
-    r2 : Result<&1, &1, (U32 & String), (U32 & U32)> <- HTTPX.client.stream_plain(~h_cancel, "127.0.0.1", port, "POST", "/echo", Nil{}, HTTP.x_str_bytes("hello"))
+    r1 : Result<&1, &1, (U32 & String), (U32 & U32)> <- HTTP1.client.stream.once(~h_all, "127.0.0.1", port, "POST", "/echo", Nil{}, HTTP.x_str_bytes("hello"))
+    r2 : Result<&1, &1, (U32 & String), (U32 & U32)> <- HTTP1.client.stream.once(~h_cancel, "127.0.0.1", port, "POST", "/echo", Nil{}, HTTP.x_str_bytes("hello"))
     +total : U32 = (score_stream(r1) * 10 + score_cancel(r2) : U32)
     IO.pure(U32, total)
 
@@ -92,7 +92,7 @@ law server_side:
 
 def server_side(l):
   do IO<String>:
-    x : Unit <- HTTPX.server.on_h1_plain(~echo_service, l)
+    x : Unit <- HTTP1.server.on(~echo_service, l)
     return "up"
 
 law listen_retry:

@@ -1,4 +1,4 @@
-# httpx (lib_httpx_h1_fetch_chunk): the H1 client lane against a chunked
+# http1 (fetch_chunk): the H1 client lane against a chunked
 # response. Before TASK-033 the lane refused Transfer-Encoding: chunked
 # with 502 "chunked refused", and since a large slice of the web answers
 # only chunked (examples/real/httpx_h1_real.bend: example.com and
@@ -20,9 +20,9 @@
 #    (RFC 9112 section 6.3), so the body is the chunked one, not 5 bytes.
 # Golden 8.
 import Base
-import ../../lib/tcp.bend as TCP
-import ../../lib/httpx.bend as HTTPX
-import ../../lib/http.bend as HTTP
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/http1.bend as HTTP1
+import ../../../lib/http.bend as HTTP
 
 def b2u(b: Bool) -> U32:
   match b:
@@ -138,7 +138,7 @@ def case_two(b: Listener & U32) -> IO(U32):
   (l, port) = b
   do IO<U32>:
     chan : Chan(U32) <- IO.fork(U32, srv_side(l, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nWiki\r\n5;ext=1\r\npedia\r\n0\r\n\r\n"))
-    r : Result<&1, &1, U32 & String, String> <- HTTPX.fetch_insecure(url(port))
+    r : Result<&1, &1, U32 & String, String> <- HTTP1.fetch_insecure(url(port))
     x : U32 <- IO.join(U32, chan)
     IO.pure(U32, text_is(r, "Wikipedia"))
 
@@ -147,7 +147,7 @@ def case_two_bytes(b: Listener & U32) -> IO(U32):
   (l, port) = b
   do IO<U32>:
     chan : Chan(U32) <- IO.fork(U32, srv_side(l, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nWiki\r\n5;ext=1\r\npedia\r\n0\r\n\r\n"))
-    r : Result<&1, &1, U32 & String, List<&2, U32>> <- HTTPX.fetch_bytes_insecure(url(port))
+    r : Result<&1, &1, U32 & String, List<&2, U32>> <- HTTP1.fetch_bytes_insecure(url(port))
     x : U32 <- IO.join(U32, chan)
     IO.pure(U32, bytes_len_is(r, 9))
 
@@ -156,7 +156,7 @@ def case_big(b: Listener & U32) -> IO(U32):
   (l, port) = b
   do IO<U32>:
     chan : Chan(U32) <- IO.fork(U32, srv_side(l, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n" ++ big_body_text()))
-    r : Result<&1, &1, U32 & String, List<&2, U32>> <- HTTPX.fetch_bytes_insecure(url(port))
+    r : Result<&1, &1, U32 & String, List<&2, U32>> <- HTTP1.fetch_bytes_insecure(url(port))
     x : U32 <- IO.join(U32, chan)
     IO.pure(U32, bytes_len_is(r, 49152))
 
@@ -165,7 +165,7 @@ def case_truncated(b: Listener & U32) -> IO(U32):
   (l, port) = b
   do IO<U32>:
     chan : Chan(U32) <- IO.fork(U32, srv_side(l, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nWi"))
-    r : Result<&1, &1, U32 & String, String> <- HTTPX.fetch_insecure(url(port))
+    r : Result<&1, &1, U32 & String, String> <- HTTP1.fetch_insecure(url(port))
     x : U32 <- IO.join(U32, chan)
     IO.pure(U32, code_is(r, 400))
 
@@ -174,7 +174,7 @@ def case_bad_hex(b: Listener & U32) -> IO(U32):
   (l, port) = b
   do IO<U32>:
     chan : Chan(U32) <- IO.fork(U32, srv_side(l, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\nzz\r\nAB\r\n0\r\n\r\n"))
-    r : Result<&1, &1, U32 & String, String> <- HTTPX.fetch_insecure(url(port))
+    r : Result<&1, &1, U32 & String, String> <- HTTP1.fetch_insecure(url(port))
     x : U32 <- IO.join(U32, chan)
     IO.pure(U32, code_is(r, 400))
 
@@ -183,7 +183,7 @@ def case_trailer(b: Listener & U32) -> IO(U32):
   (l, port) = b
   do IO<U32>:
     chan : Chan(U32) <- IO.fork(U32, srv_side(l, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n1\r\nA\r\n0\r\nX: y\r\n\r\n"))
-    r : Result<&1, &1, U32 & String, String> <- HTTPX.fetch_insecure(url(port))
+    r : Result<&1, &1, U32 & String, String> <- HTTP1.fetch_insecure(url(port))
     x : U32 <- IO.join(U32, chan)
     IO.pure(U32, code_is(r, 400))
 
@@ -192,9 +192,9 @@ def case_head(b: Listener & U32) -> IO(U32):
   (l, port) = b
   do IO<U32>:
     chan : Chan(U32) <- IO.fork(U32, srv_side(l, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n"))
-    r : Result<&1, &1, U32 & String, String> <- HTTPX.request_plain("127.0.0.1", port, "/", "HEAD", Nil{}, "")
+    rr : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"HEAD", "/", Nil{}, Nil{}})
     x : U32 <- IO.join(U32, chan)
-    IO.pure(U32, text_is(r, ""))
+    IO.pure(U32, text_is(HTTP.x_resp_text(rr), ""))
 
 # Case 8: both framings on one head. Transfer-Encoding wins (RFC 9112
 # section 6.3: a sender must not send both, and a recipient that sees both
@@ -204,7 +204,7 @@ def case_both(b: Listener & U32) -> IO(U32):
   (l, port) = b
   do IO<U32>:
     chan : Chan(U32) <- IO.fork(U32, srv_side(l, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nWiki\r\n5;ext=1\r\npedia\r\n0\r\n\r\n"))
-    r : Result<&1, &1, U32 & String, String> <- HTTPX.fetch_insecure(url(port))
+    r : Result<&1, &1, U32 & String, String> <- HTTP1.fetch_insecure(url(port))
     x : U32 <- IO.join(U32, chan)
     IO.pure(U32, text_is(r, "Wikipedia"))
 

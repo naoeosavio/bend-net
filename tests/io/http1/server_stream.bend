@@ -1,4 +1,4 @@
-# io (http1_server_stream): the TASK-081 server loop of lib/http1.bend,
+# io (server_stream): the TASK-081 server loop of lib/http1.bend,
 # driven directly (no facade in the path). Seven cases, one connection
 # each, all over plaintext TCP templates:
 #   1. fold_chunk ......... a valid chunked POST on the buffered fold:
@@ -24,9 +24,9 @@
 #                          the facade copy before this file).
 # Golden 7.
 import Base
-import ../../lib/tcp.bend as TCP
-import ../../lib/http1.bend as HTTP1
-import ../../lib/http.bend as HTTP
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/http1.bend as HTTP1
+import ../../../lib/http.bend as HTTP
 
 def b2u(b: Bool) -> U32:
   match b:

@@ -1,4 +1,4 @@
-# io (http1_client_stream): the TASK-081 Phase 3 client lanes of
+# io (client_stream): the TASK-081 Phase 3 client lanes of
 # lib/http1.bend, driven directly (no facade in the path). Twelve
 # cases, one connection each. The client entries dial themselves, so
 # every case forks a side and hands the entry the port:
@@ -73,9 +73,9 @@
 #                         starved a keep-alive recv forever).
 # Golden 20.
 import Base
-import ../../lib/tcp.bend as TCP
-import ../../lib/http1.bend as HTTP1
-import ../../lib/http.bend as HTTP
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/http1.bend as HTTP1
+import ../../../lib/http.bend as HTTP
 
 def b2u(b: Bool) -> U32:
   match b:

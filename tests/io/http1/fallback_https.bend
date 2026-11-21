@@ -1,6 +1,6 @@
-# lib (lib_httpx_http1_fallback_https): H1 fallback of the dual client.
-# The server offers http/1.1 only (HTTPX.server.on_h1, one unified handler);
-# the client is HTTPX.request_insecure, which offers h2+http/1.1, negotiates
+# lib (fallback_https): H1 fallback of the dual client.
+# The server offers http/1.1 only (HTTP1.server.on_secure, one unified handler);
+# the client is HTTP1.request_insecure, which offers h2+http/1.1, negotiates
 # http/1.1 and transparently takes the H1 lane. Also pins the H1 request
 # renderer: :authority and connection are rewritten/dropped and the Host line
 # is synthesised from the host and port. The last check dials the same port
@@ -8,10 +8,10 @@
 # H1 server serves no overlap, and the fatal no_application_protocol alert
 # answers 615 on both lanes (task-051 A7; code 614 is a verify failure).
 import Base
-import ../../lib/httpx.bend as HTTPX
-import ../../lib/http1.bend as HTTP1
-import ../../lib/http.bend as HTTP
-import ../../lib/tls.bend as TLS
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/http1.bend as HTTP1
+import ../../../lib/http.bend as HTTP
+import ../../../lib/tls.bend as TLS
 
 def b2u(value: Bool) -> U32:
   match value:
@@ -52,7 +52,7 @@ def pure_h1_headers() -> U32:
   * b2u(Bool.not(String.contains(text, ":authority")))
   * b2u(Bool.not(String.contains(text, "keep-alive"))) : U32)
 
-def httpx_echo(req: HTTP.Request) -> IO(HTTP.Response):
+def echo(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
       # path ":" body as bytes, so the client sees the same "/echo:hello" the
@@ -66,7 +66,7 @@ def httpx_echo(req: HTTP.Request) -> IO(HTTP.Response):
 
 def server_side(listener: Listener) -> IO(String):
   do IO<String>:
-    result : Unit <- HTTPX.server.on_h1(~httpx_echo, listener,
+    result : Unit <- HTTP1.server.on_secure(~echo, listener,
       "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
     return "up"
 
@@ -89,7 +89,7 @@ def fail_code(
 def roundtrip(+port: U32) -> IO(U32):
   do IO<U32>:
     result : Result<&1, &1, (U32 & String), String> <-
-      HTTPX.request_insecure("127.0.0.1", port, "/echo", "POST",
+      HTTP1.request_insecure("127.0.0.1", port, "/echo", "POST",
         Nil{}, "hello")
     verify : Result<&1, &1, (U32 & String), Socket> <-
       TLS.tls_connect("127.0.0.1", port)

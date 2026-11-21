@@ -1,6 +1,6 @@
-# io (http1_server_on): the TASK-081 accept-loop entries of
+# io (server_on): the TASK-081 accept-loop entries of
 # lib/http1.bend, driven directly, no facade in the path. The once
-# twins and the .conn arms have their own tests (http1_server_stream,
+# twins and the .conn arms have their own tests (server_stream,
 # http1_server_open, http1_client_stream); the loop entries own the
 # re-accept, so every case drives two connections and scores the
 # product: the second connection answers only if the loop accepted
@@ -18,10 +18,10 @@
 # http2_client_cres pattern).
 # Golden 4.
 import Base
-import ../../lib/tcp.bend as TCP
-import ../../lib/tls.bend as TLS
-import ../../lib/http1.bend as HTTP1
-import ../../lib/http.bend as HTTP
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/tls.bend as TLS
+import ../../../lib/http1.bend as HTTP1
+import ../../../lib/http.bend as HTTP
 
 def b2u(b: Bool) -> U32:
   match b:

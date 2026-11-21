@@ -1,8 +1,8 @@
-# io (httpx_h1_hardening): the H1 server must refuse a request head it
+# io (hardening): the H1 server must refuse a request head it
 # cannot frame, and tell the peer why (task-042 phase 6, RFC 9112 sections
 # 3.2 and 6.3).
 #
-# Ten plaintext connections, one case each, against server.on_h1_plain:
+# Ten plaintext connections, one case each, against server.on:
 #   case 0: HTTP/1.1 without Host            -> 400 (host required)
 #   case 1: HTTP/1.0 without Host            -> 200 (1.0 may omit it)
 #   case 2: two Host fields                  -> 400 (duplicate host)
@@ -23,9 +23,9 @@
 #
 # Score: one point per case, golden 12.
 import Base
-import ../../lib/tcp.bend as TCP
-import ../../lib/httpx.bend as HTTPX
-import ../../lib/http.bend as HTTP
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/http1.bend as HTTP1
+import ../../../lib/http.bend as HTTP
 
 def PORT() -> U32:
   49340
@@ -144,13 +144,13 @@ def sh(ev: HTTP.SrvEv) -> HTTP.SrvOut:
       HTTP.Continue{}
 
 def server_side(l: Listener) -> IO(Unit):
-  HTTPX.server.on_h1_plain(~echo, l)
+  HTTP1.server.on(~echo, l)
 
 def open_side(l: Listener) -> IO(Unit):
-  HTTPX.server.on_h1_open_plain(~echo, ~k_close, l)
+  HTTP1.server.open.on(~echo, ~k_close, l)
 
 def stream_side(l: Listener) -> IO(Unit):
-  HTTPX.server.stream_plain(~sh, l)
+  HTTP1.server.stream.on(~sh, l)
 
 def case_open(b: Listener & U32, +req: String, +want: String) -> IO(U32):
   (l, port) = b

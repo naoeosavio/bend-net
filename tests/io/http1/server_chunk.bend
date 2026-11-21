@@ -1,9 +1,9 @@
-# httpx (lib_httpx_h1_server_chunk): the H1 server lane against a chunked
+# http1 (server_chunk): the H1 server lane against a chunked
 # request. Before TASK-033 a request with Transfer-Encoding: chunked was
 # answered 502 before the handler ever saw it, on both the keep-alive lane
 # (x_h1.srv.go) and the upgrade lane (x_h1.srv.go_open).
 #
-# One plaintext server (server.on_h1_plain) whose handler echoes the body
+# One plaintext server (server.on) whose handler echoes the body
 # back as "OK:" ++ body, and one raw TCP client per case:
 # 1. a two-chunk POST with an extension -> the handler sees "Wikipedia";
 # 2. the same request written in two sends -> same body (the reader has to
@@ -28,9 +28,9 @@
 #    -> answer_open -> rejoin.
 # Golden 6.
 import Base
-import ../../lib/tcp.bend as TCP
-import ../../lib/httpx.bend as HTTPX
-import ../../lib/http.bend as HTTP
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/http1.bend as HTTP1
+import ../../../lib/http.bend as HTTP
 
 def b2u(b: Bool) -> U32:
   match b:
@@ -203,10 +203,10 @@ def listen_any(tries: Nat, +port: U32) -> IO(Listener & U32):
         listen_retry(port, r, rest)
 
 def plain_side(l: Listener) -> IO(Unit):
-  HTTPX.server.on_h1_plain(~echo_body, l)
+  HTTP1.server.on(~echo_body, l)
 
 def open_side(l: Listener) -> IO(Unit):
-  HTTPX.server.on_h1_open_plain(~echo_body, ~k_close, l)
+  HTTP1.server.open.on(~echo_body, ~k_close, l)
 
 def case_two(b: Listener & U32) -> IO(U32):
   (l, port) = b

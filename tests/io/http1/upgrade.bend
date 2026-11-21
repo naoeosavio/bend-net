@@ -1,4 +1,4 @@
-# httpx (httpx_h1_upgrade): H1 upgrade on the server lane.
+# http1 (upgrade): H1 upgrade on the server lane.
 #
 # A) once_h1_open lends the socket out: ~H answers 101 (no Content-Length,
 # Upgrade/Connection kept), ~K greets one byte down the borrowed socket,
@@ -14,10 +14,10 @@
 # must read as EOF on the peer (the Phase-2 leak, fixed in Phase 3).
 # Golden 7 = 3 (101 + greet + echo) + 2 (502 + 502) + 2 (502 + EOF).
 import Base
-import ../../lib/tcp.bend as TCP
-import ../../lib/tls.bend as TLS
-import ../../lib/httpx.bend as HTTPX
-import ../../lib/http.bend as HTTP
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/tls.bend as TLS
+import ../../../lib/http1.bend as HTTP1
+import ../../../lib/http.bend as HTTP
 
 def b2u(b: Bool) -> U32:
   match b:
@@ -127,12 +127,12 @@ def cli_up(r: Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32
 
 def cli_round(+port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>> <- HTTPX.h1_open_insecure("127.0.0.1", port, HTTP.Request{"GET", "/chat", up_hs(), Nil{}})
+    r : Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>> <- HTTP1.client.open_insecure("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
     cli_up(r)
 
 def up_side(l: Listener) -> IO(U32):
   do IO<U32>:
-    x : Unit <- HTTPX.server.once_h1_open(~up_h, ~up_k, l, "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
+    x : Unit <- HTTP1.server.open.once_secure(~up_h, ~up_k, l, "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
     IO.pure(U32, 0)
 
 def run_up(b: Listener & U32) -> IO(U32):
@@ -166,12 +166,12 @@ def cli_deny(r: Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U
 
 def cli_round_deny(+port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>> <- HTTPX.h1_open_insecure("127.0.0.1", port, HTTP.Request{"GET", "/chat", up_hs(), Nil{}})
+    r : Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>> <- HTTP1.client.open_insecure("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
     cli_deny(r)
 
 def deny_side(l: Listener) -> IO(U32):
   do IO<U32>:
-    x : Unit <- HTTPX.server.on_h1_open(~ok_h, ~never_k, l, "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
+    x : Unit <- HTTP1.server.open.on_secure(~ok_h, ~never_k, l, "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
     IO.pure(U32, 0)
 
 def run_deny(b: Listener & U32) -> IO(U32):
@@ -199,7 +199,7 @@ def cli_rewrap(conn: Result<&1, &1, U32 & String, Socket>) -> IO(U32):
       IO.pure(U32, 0)
     case Done{sock}:
       do IO<U32>:
-        r : Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>> <- HTTPX.h1_open.rewrap(~Socket.close, (sock, Fail{(502, "t")}))
+        r : Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>> <- HTTP1.client.open.rewrap(~Socket.close, (sock, Fail{(502, "t")}))
         cli_rewrap_got(r)
 
 def peer_eof_got(got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>) -> IO(U32):

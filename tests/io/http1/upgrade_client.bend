@@ -1,4 +1,4 @@
-# httpx (httpx_h1_upgrade_client): H1 upgrade on the client lane.
+# http1 (upgrade_client): H1 upgrade on the client lane.
 #
 # Pure renderer vectors: the upgrade flag keeps the handshake's own
 # headers (Upgrade/Connection, case-insensitively) and drops the
@@ -34,10 +34,10 @@
 # + 3 (plain vector) + 3 (insecure vector) + 1 (verified refuse)
 # + 3 (reopened window) + 3 (many lines) + 1 (line gate).
 import Base
-import ../../lib/tcp.bend as TCP
-import ../../lib/tls.bend as TLS
-import ../../lib/http1.bend as HTTP1
-import ../../lib/http.bend as HTTP
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/tls.bend as TLS
+import ../../../lib/http1.bend as HTTP1
+import ../../../lib/http.bend as HTTP
 
 def b2u(b: Bool) -> U32:
   match b:

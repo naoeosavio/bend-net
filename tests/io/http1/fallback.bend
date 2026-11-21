@@ -1,13 +1,14 @@
-# lib (lib_httpx_http1_fallback): H1 fallback of the dual client (Phase 11).
-# Server is HTTPX.server.on_h1 (offer http/1.1 only, echo); client is the
-# regular HTTPX.client.once_insecure (offers h2+http/1.1, negotiates
+# lib (fallback): H1 fallback of the dual client (Phase 11).
+# Server is HTTP1.server.on_secure (offer http/1.1 only, echo); client is the
+# regular HTTP1.client.once_insecure (offers h2+http/1.1, negotiates
 # http/1.1, transparently takes the x_h1 lane). Golden 1 iff status 200
 # and body echoes "hello".
 import Base
-import ../../lib/httpx.bend as HTTPX
-import ../../lib/http.bend as HTTP
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/http1.bend as HTTP1
+import ../../../lib/http.bend as HTTP
 
-def httpx_echo(req: HTTP.Request) -> IO(HTTP.Response):
+def echo(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
@@ -36,7 +37,7 @@ def client_score(r: Result<&1, &1, U32 & String, HTTP.Response>) -> U32:
 
 def client(+port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTPX.client.once_insecure("127.0.0.1", port, HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello")})
+    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once_insecure("127.0.0.1", port, HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello")})
     IO.pure(U32, client_score(r))
 
 law server_side:
@@ -45,7 +46,7 @@ law server_side:
 
 def server_side(l):
   do IO<String>:
-    x : Unit <- HTTPX.server.on_h1(~httpx_echo, l, "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
+    x : Unit <- HTTP1.server.on_secure(~echo, l, "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
     return "up"
 
 law listen_retry:

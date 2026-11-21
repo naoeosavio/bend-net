@@ -1,4 +1,4 @@
-# httpx (lib_httpx_h1_keepalive): H1 keep-alive, phases 1-3.
+# http1 (keepalive): H1 keep-alive, phases 1-3.
 #
 # Phase 1 — the pure close policy. x_h1.conn_close is the H1 server's only
 # closure signal: HTTP/1.1 keeps the connection alive unless the request
@@ -34,11 +34,10 @@
 # (plaintext reuse) + 3 (client-API batch) + 2 (client.request) + 3
 # (module fold).
 import Base
-import ../../lib/tcp.bend as TCP
-import ../../lib/tls.bend as TLS
-import ../../lib/httpx.bend as HTTPX
-import ../../lib/http1.bend as HTTP1
-import ../../lib/http.bend as HTTP
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/tls.bend as TLS
+import ../../../lib/http1.bend as HTTP1
+import ../../../lib/http.bend as HTTP
 
 def b2u(b: Bool) -> U32:
   match b:
@@ -136,10 +135,10 @@ def vectors() -> U32:
 # scenario-G fold handler below speaks the module types instead: the two
 # type systems are distinct since the split, and a handler bound for one
 # lane does not typecheck against the other.
-def echo(req: HTTPX.Request) -> IO(HTTPX.Response):
+def echo(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
-    case HTTPX.Request{method, path, headers, body}:
-      IO.pure(HTTPX.Response, HTTPX.Response{200, Nil{}, body})
+    case HTTP.Request{method, path, headers, body}:
+      IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
 
 # The module's fold handler (scenario G): the same echo over the module's
 # core types.
@@ -163,14 +162,14 @@ def score_echo(+want: String, r: Result<&1, &1, U32 & String, HTTP.Response>) ->
 
 # Scores a response of the facade's split type (the ladders that read
 # through the facade's client entries).
-def score_echo_x(+want: String, r: Result<&1, &1, U32 & String, HTTPX.Response>) ->
+def score_echo_x(+want: String, r: Result<&1, &1, U32 & String, HTTP.Response>) ->
   U32:
   match r:
     case Fail{e}:
       0
     case Done{+resp}:
       match resp:
-        case HTTPX.Response{+status, +headers, +body}:
+        case HTTP.Response{+status, +headers, +body}:
           b2u(Bool.and(U32.is_eq(status, 200),
             U32.is_eq(HTTP.x_eq(body, HTTP.x_str_bytes(want)), 1)))
 
@@ -240,7 +239,7 @@ def batch_run(conn: Result<&1, &1, U32 & String, Socket>, +port: U32) ->
 
 def batch_side(l: Listener) -> IO(U32):
   do IO<U32>:
-    x : Unit <- HTTPX.server.once_h1(~echo, l,
+    x : Unit <- HTTP1.server.once_secure(~echo, l,
       "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
     IO.pure(U32, 0)
 
@@ -256,14 +255,14 @@ def run_batch(b: Listener & U32) -> IO(U32):
 # closes after one request must still answer exactly 1.
 def once_client(+port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTPX.Response> <-
-      HTTPX.client.once_insecure("127.0.0.1", port,
-        HTTPX.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello")})
-    IO.pure(U32, score_echo_x("hello", r))
+    r : Result<&1, &1, U32 & String, HTTP.Response> <-
+      HTTP1.client.once_insecure("127.0.0.1", port,
+        HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello")})
+    IO.pure(U32, score_echo("hello", r))
 
 def once_side(l: Listener) -> IO(U32):
   do IO<U32>:
-    x : Unit <- HTTPX.server.on_h1(~echo, l,
+    x : Unit <- HTTP1.server.on_secure(~echo, l,
       "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
     IO.pure(U32, 0)
 
@@ -411,7 +410,7 @@ def plain_run(conn: Result<&1, &1, U32 & String, Socket>, +port: U32) ->
 
 def plain_side(l: Listener) -> IO(U32):
   do IO<U32>:
-    x : Unit <- HTTPX.server.on_h1_plain(~echo, l)
+    x : Unit <- HTTP1.server.on(~echo, l)
     IO.pure(U32, 0)
 
 def run_plain(b: Listener & U32) -> IO(U32):
@@ -427,13 +426,13 @@ def run_plain(b: Listener & U32) -> IO(U32):
 # branch that used to close the socket with Fail 615. The server is
 # once_h1 (ONE accept), so 3 responses can only come out if all three
 # requests rode that one connection.
-def resp_body_is(+want: String, resp: HTTPX.Response) -> U32:
+def resp_body_is(+want: String, resp: HTTP.Response) -> U32:
   match resp:
-    case HTTPX.Response{+status, +headers, +body}:
+    case HTTP.Response{+status, +headers, +body}:
       b2u(Bool.and(U32.is_eq(status, 200),
         U32.is_eq(HTTP.x_eq(body, HTTP.x_str_bytes(want)), 1)))
 
-def batch_score_go(wants: List<String>, rs: List<&2, HTTPX.Response>, +sum: U32) ->
+def batch_score_go(wants: List<String>, rs: List<&2, HTTP.Response>, +sum: U32) ->
   U32:
   match wants:
     case Nil{}:
@@ -449,7 +448,7 @@ def batch_score_go(wants: List<String>, rs: List<&2, HTTPX.Response>, +sum: U32)
         case +r <> rt:
           batch_score_go(ws, rt, (sum + resp_body_is(w, r) : U32))
 
-def batch_score(wants: List<String>, r: Result<&1, &1, U32 & String, List<&2, HTTPX.Response>>) ->
+def batch_score(wants: List<String>, r: Result<&1, &1, U32 & String, List<&2, HTTP.Response>>) ->
   U32:
   match r:
     case Fail{e}:
@@ -457,15 +456,15 @@ def batch_score(wants: List<String>, r: Result<&1, &1, U32 & String, List<&2, HT
     case Done{+rs}:
       batch_score_go(wants, rs, 0)
 
-def batch_reqs() -> List<&2, HTTPX.Request>:
-  [HTTPX.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-0")},
-   HTTPX.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-1")},
-   HTTPX.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-2")}]
+def batch_reqs() -> List<&2, HTTP.Request>:
+  [HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-0")},
+   HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-1")},
+   HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-2")}]
 
 def api_batch(+port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, List<&2, HTTPX.Response>> <-
-      HTTPX.client.on_insecure("127.0.0.1", port, batch_reqs())
+    r : Result<&1, &1, U32 & String, List<&2, HTTP.Response>> <-
+      HTTP1.client.on_insecure("127.0.0.1", port, batch_reqs())
     IO.pure(U32, batch_score(["hello-0", "hello-1", "hello-2"], r))
 
 def run_api(b: Listener & U32) -> IO(U32):
@@ -475,42 +474,41 @@ def run_api(b: Listener & U32) -> IO(U32):
     api_batch(port)
 
 # Scenario F: the single-request entry (client.request) on an H1 connection.
-# client.connect_insecure hands back the CliSt; two calls on that same socket
-# must answer in request order and thread the state. The server is once_h1
+# TLS connect + two exch on that same socket
+# must answer in request order on the same socket. The server is once_secure
 # (ONE accept), so a second dial would hang -- which is what makes 2 a proof
 # of reuse. Before Phase 3 this path wrote H2 frames onto the HTTP/1.1 socket.
-def keep_end(got: Socket & Result<&1, &1, U32 & String, HTTPX.Response> & HTTPX.CliSt, +sum: U32) -> IO(U32):
-  (s2, r2, st2) = got
-  +acc : U32 = (sum + score_echo_x("hello-1", r2) : U32)
+def keep_end(got: Socket & Result<&1, &1, U32 & String, HTTP.Response>, +sum: U32) -> IO(U32):
+  (s2, r2) = got
+  +acc : U32 = (sum + score_echo("hello-1", r2) : U32)
   do IO<U32>:
     x : Unit <- TLS.tls_close(s2)
     IO.pure(U32, acc)
 
-def keep_step(got: Socket & Result<&1, &1, U32 & String, HTTPX.Response> & HTTPX.CliSt, +port: U32) -> IO(U32):
-  (s1, r1, st1) = got
-  +a : U32 = score_echo_x("hello-0", r1)
+def keep_step(got: Socket & Result<&1, &1, U32 & String, HTTP.Response>, +port: U32) -> IO(U32):
+  (s1, r1) = got
+  +a : U32 = score_echo("hello-0", r1)
   do IO<U32>:
-    got2 : Socket & Result<&1, &1, U32 & String, HTTPX.Response> & HTTPX.CliSt <- HTTPX.client.request(s1, st1, "127.0.0.1", port,
-      HTTPX.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-1")})
-    keep_end(got2, a)
+    raw : Socket & Result<&1, &1, U32 & String, (U32 & U32) & HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~HTTP1.client.no_event, True{}, s1, req_bytes(port, "hello-1"), "POST", Nil{})
+    out : Socket & Result<&1, &1, U32 & String, HTTP.Response> <- exch_drop(raw)
+    keep_end(out, a)
 
-def keep_run(conn: Result<&1, &1, U32 & String, Socket & HTTPX.CliSt>, +port: U32) -> IO(U32):
+def keep_run(conn: Result<&1, &1, U32 & String, Socket>, +port: U32) -> IO(U32):
   match conn:
     case Fail{e}:
       IO.pure(U32, 0)
-    case Done{value}:
-      (sock, st) = value
+    case Done{sock}:
       do IO<U32>:
-        got1 : Socket & Result<&1, &1, U32 & String, HTTPX.Response> & HTTPX.CliSt <- HTTPX.client.request(sock, st, "127.0.0.1", port,
-          HTTPX.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-0")})
-        keep_step(got1, port)
+        raw : Socket & Result<&1, &1, U32 & String, (U32 & U32) & HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~HTTP1.client.no_event, True{}, sock, req_bytes(port, "hello-0"), "POST", Nil{})
+        out : Socket & Result<&1, &1, U32 & String, HTTP.Response> <- exch_drop(raw)
+        keep_step(out, port)
 
 def run_keep(b: Listener & U32) -> IO(U32):
   (l, +port) = b
   do IO<U32>:
     c : Chan(U32) <- IO.fork(U32, batch_side(l))
-    conn : Result<&1, &1, U32 & String, Socket & HTTPX.CliSt> <-
-      HTTPX.client.connect_insecure("127.0.0.1", port)
+    conn : Result<&1, &1, U32 & String, Socket> <-
+      TLS.tls_connect_noalpn_insecure("127.0.0.1", port)
     keep_run(conn, port)
 
 # Scenario G (TASK-081): the module's own buffered fold, no facade in the

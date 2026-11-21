@@ -1,9 +1,9 @@
-# io (httpx_h1_stream_expect): the streaming H1 client must skip interim
+# io (stream_expect): the streaming H1 client must skip interim
 # 1xx heads too (task-042 phase 4b, the lane the phase-4 audit point did
 # not cover).
 #
 # Each case is a raw one-shot plaintext server; the client is
-# HTTPX.client.stream_plain with a handler that cancels any head but 200,
+# HTTP1.client.stream.once with a handler that cancels any head but 200,
 # so a 1xx head reaching it ends the stream (Fail 8) and the body never
 # arrives:
 #   case 1: 103 Early Hints + 200 OK, body "hello";
@@ -12,9 +12,9 @@
 # 00); now the head is dropped inside the loop and the 200 with its body
 # is delivered, golden 11.
 import Base
-import ../../lib/tcp.bend as TCP
-import ../../lib/httpx.bend as HTTPX
-import ../../lib/http.bend as HTTP
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/http1.bend as HTTP1
+import ../../../lib/http.bend as HTTP
 
 def b2u(b: Bool) -> U32:
   match b:
@@ -104,14 +104,14 @@ def case_hints(b: Listener & U32) -> IO(U32):
   (l, port) = b
   do IO<U32>:
     chan : Chan(Unit) <- IO.fork(Unit, server_side(l, "HTTP/1.1 103 Early Hints\r\nLink: </s.css>; rel=preload\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"))
-    r : Result<&1, &1, (U32 & String), (U32 & U32)> <- HTTPX.client.stream_plain(~h, "127.0.0.1", port, "GET", "/hints", Nil{}, Nil{})
+    r : Result<&1, &1, (U32 & String), (U32 & U32)> <- HTTP1.client.stream.once(~h, "127.0.0.1", port, "GET", "/hints", Nil{}, Nil{})
     return score(r)
 
 def case_continue(b: Listener & U32) -> IO(U32):
   (l, port) = b
   do IO<U32>:
     chan : Chan(Unit) <- IO.fork(Unit, server_side(l, "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"))
-    r : Result<&1, &1, (U32 & String), (U32 & U32)> <- HTTPX.client.stream_plain(~h, "127.0.0.1", port, "GET", "/expect", Nil{}, Nil{})
+    r : Result<&1, &1, (U32 & String), (U32 & U32)> <- HTTP1.client.stream.once(~h, "127.0.0.1", port, "GET", "/expect", Nil{}, Nil{})
     return score(r)
 
 def main_go(b1: Listener & U32, b2: Listener & U32) -> IO(U32):

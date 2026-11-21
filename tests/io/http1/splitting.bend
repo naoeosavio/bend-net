@@ -1,4 +1,4 @@
-# httpx (lib_httpx_h1_splitting): header splitting on the H1 render
+# http1 (splitting): header splitting on the H1 render
 # (TASK-030).
 #
 # x_h1.render_hs.go writes "name: value\r\n" verbatim, so a CR/LF/NUL in
@@ -37,9 +37,9 @@
 # the witness.
 # Golden 9.
 import Base
-import ../../lib/tcp.bend as TCP
-import ../../lib/http1.bend as HTTP1
-import ../../lib/http.bend as HTTP
+import ../../../lib/tcp.bend as TCP
+import ../../../lib/http1.bend as HTTP1
+import ../../../lib/http.bend as HTTP
 
 def b2u(b: Bool) -> U32:
   match b:
