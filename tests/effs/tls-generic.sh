@@ -76,7 +76,7 @@
 #              with three real bugs in it (task-046, D44-D46).
 #   installed  the files that ship: a Bend golden whose effects ARE
 #              lib/effs/*.js, through the real runtime with a real fd
-#              (tests/io/tls_alpn_none.bend)
+#              (tests/tls/alpn_none.bend)
 #   drift      lib/effs/*.js is byte-for-byte the same as this package's
 #              effs/, so a green run above is a statement about what goes
 #              out the door and not about a staged twin of it
@@ -949,7 +949,7 @@ fi
 if ! command -v "$bend_bin" >/dev/null 2>&1 && [ ! -x "$bend_bin" ]; then
   skipped "installed lib/effs effects (bend not installed)"
 else
-  out="$(timeout 200 "$bend_bin" tests/io/tls_alpn_none.bend 2>&1)"
+  out="$(timeout 200 "$bend_bin" tests/tls/alpn_none.bend 2>&1)"
   got="$(printf '%s\n' "$out" | grep -E '^[0-9]+$' | tail -n 1)"
   if [ "$got" = "1111" ]; then
     ok "the installed lib/effs effects handshaked, refused 615, and kept an ALPN-less client"
