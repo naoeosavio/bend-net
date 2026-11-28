@@ -2170,8 +2170,10 @@ def fetch_bytes_insecure(+url: String) -> IO(Result<&1, &1, U32 & String, List<&
   fetch_bytes.r(HTTP.x_url.read(url), True{})
 
 # H1 streaming upload (Phase 6): the H1 leg of server.stream, speaking
-# SrvEv/SrvOut like the H2 httpx_stream lane in ./http2.bend. One request
-# per connection, then close: no keep-alive, no pipelining. Backpressure
+# SrvEv/SrvOut like the H2 httpx_stream lane in ./http2.bend. The
+# connection keeps the HTTP/1.1 policy: it stays for the next request
+# unless the request carries "connection: close", the handler cancels,
+# or an early answer leaves body bytes unread. Backpressure
 # is the read itself — at most one recv per chunk, so a handler that stops
 # saying Continue stops the reads. Slot is 1: H1 has no stream ids, and
 # 1 is also the sid the H2 client opens with. Cancel closes without a
@@ -2214,8 +2216,11 @@ def server.stream.data_act(+out: HTTP.SrvOut, +fin: Bool) -> U32 & HTTP.Response
     case HTTP.Cancel{}:
       (2, HTTP.Response{0, Nil{}, Nil{}})
 
-# The answer path always closes: one request per connection on this
-# lane, so there is no keep-alive decision to make.
+# The stream answer now re-seeds like the buffered form: keep-alive is the
+# HTTP/1.1 default, so the connection stays for the next request unless the
+# peer asked to close. The loop arms gate the re-seed on the request's
+# "connection: close" and on an unread body (an early answer that leaves
+# body bytes behind cannot reuse the connection, so it closes).
 def server.stream.sent_close(~close: Socket -> IO(Unit), sent: Socket & Result<&1, &1, U32 & String, Unit>) -> IO(Unit):
   (s, r) = sent
   close(s)
@@ -2568,9 +2573,9 @@ def server.fold.answer(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & 
 # answer back; 7 routes the data answer of the stream form; 8 re-seeds
 # the keep-alive; 9/10 read more body; 11 takes the buffered body answer
 # back (the chunk route rides `ans`); 12 routes the read the framing
-# asked for; 13 routes the chunked terminator. The stream form closes
-# after one request, its H1 contract. The buffered form answers and
-# reads the next head.
+# asked for; 13 routes the chunked terminator. The stream form keeps
+# the connection like the buffered form: it closes on "connection:
+# close", on Cancel, and on an early answer with body bytes unread.
 #
 # The head accumulator keeps `List.append` under the 16384 cap of
 # x_h1.head_max, the margin the probes measured (the raw append dies
@@ -2656,7 +2661,9 @@ def loop.server(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String,
                 case 0:
                   loop.server(~recv, ~send, ~close, ~H, ~B, 6, form, got, acc, fuel, False{}, nbody, chunked, cl, pending, seen, cst, server.stream.no_ans(), frame.next(chunked, cst, pending, cl, seen), head, rev, m, p, hs)
                 case 1:
-                  server.stream.respond(~send, ~close, got, resp5)
+                  do IO<Unit>:
+                    out5 : Socket & Result<&1, &1, U32 & String, List<&2, U32>> <- server.respond(~recv, ~send, ~close, server.sock_of(got), server.safe_resp(resp5), Bool.and(Bool.not(x_h1.conn_close(hs)), List.is_empty(&2, U32, pending)), pending)
+                    loop.server(~recv, ~send, ~close, ~H, ~B, 8, form, out5, Nil{}, 0n, False{}, nbody, chunked, cl, pending, seen, cst, server.stream.no_ans(), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, Nil{}, m, p, hs)
                 case _:
                   server.stream.closed(~close, got)
     case 6:
@@ -2679,7 +2686,9 @@ def loop.server(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String,
             case 0:
               loop.server(~recv, ~send, ~close, ~H, ~B, 6, form, got, acc, fuel, False{}, nbody, chunked, cl, pending, seen, cst, server.stream.no_ans(), frame.next(chunked, cst, pending, cl, seen), head, rev, m, p, hs)
             case 1:
-              server.stream.respond(~send, ~close, got, resp7)
+              do IO<Unit>:
+                out7 : Socket & Result<&1, &1, U32 & String, List<&2, U32>> <- server.respond(~recv, ~send, ~close, server.sock_of(got), server.safe_resp(resp7), Bool.and(Bool.not(x_h1.conn_close(hs)), List.is_empty(&2, U32, pending)), pending)
+                loop.server(~recv, ~send, ~close, ~H, ~B, 8, form, out7, Nil{}, 0n, False{}, nbody, chunked, cl, pending, seen, cst, server.stream.no_ans(), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, Nil{}, m, p, hs)
             case _:
               server.stream.closed(~close, got)
     case 8:
