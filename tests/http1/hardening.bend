@@ -136,12 +136,12 @@ def raw_case(conn: Result<&1, &1, U32 & String, Socket>, +req: String, +want: St
 def k_close(sock: Socket, rest: List<&2, U32>) -> IO(Unit):
   Socket.close(sock)
 
-def sh(ev: HTTP.SrvEv) -> HTTP.SrvOut:
+def sh(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
   match ev:
-    case HTTP.SrvReqHead{slot, head}:
-      HTTP.Continue{}
-    case HTTP.SrvReqData{slot, chunk, fin}:
-      HTTP.Continue{}
+    case HTTP1.H1ReqHead{head}:
+      HTTP1.H1Continue{Nil{}}
+    case HTTP1.H1ReqData{chunk, fin, rev}:
+      HTTP1.H1Continue{HTTP.x_rev_push(chunk, rev)}
 
 def server_side(l: Listener) -> IO(Unit):
   HTTP1.server.on(~echo, l)

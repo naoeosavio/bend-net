@@ -241,16 +241,15 @@ def reply_500(r: Result<&1, &1, U32 & String, HTTP.Response>) -> U32:
 # TASK-082): the answer carries the counts, the response and the
 # leftover seed; this ladder scores the response and keeps the socket,
 # so the extra fields drop here.
-def exch_drop(raw: Socket & Result<&1, &1, U32 & String, (U32 & U32) & HTTP.Response & List<&2, U32>>) ->
+def exch_drop(raw: Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>>) ->
   IO(Socket & Result<&1, &1, U32 & String, HTTP.Response>):
   (sock, r) = raw
   match r:
     case Fail{e}:
       IO.pure(Socket & Result<&1, &1, U32 & String, HTTP.Response>, (sock, Fail{e}))
-    case Done{ans}:
-      match ans:
-        case ((_t, _c), resp, _rest):
-          IO.pure(Socket & Result<&1, &1, U32 & String, HTTP.Response>, (sock, Done{resp}))
+    case Done{pr}:
+      (resp, _rest) = pr
+      IO.pure(Socket & Result<&1, &1, U32 & String, HTTP.Response>, (sock, Done{resp}))
 
 # The last step: score the guarded /bad answer and close. `ab` is the score
 # of the two exchanges that came before it on this same socket.
@@ -267,7 +266,7 @@ def wire_bad(out: Socket & Result<&1, &1, U32 & String, HTTP.Response>, +a: U32,
   (s2, r2) = out
   do IO<U32>:
     +b : U32 = ok_reply(r2, "CLEAN")
-    raw : Socket & Result<&1, &1, U32 & String, (U32 & U32) & HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~HTTP1.client.no_event, True{}, s2, HTTP1.x_h1.render_req("GET", "/bad", "127.0.0.1", port, Nil{}, Nil{}), "GET", Nil{})
+    raw : Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, s2, HTTP1.x_h1.render_req("GET", "/bad", "127.0.0.1", port, Nil{}, Nil{}), "GET", Nil{})
     out3 : Socket & Result<&1, &1, U32 & String, HTTP.Response> <- exch_drop(raw)
     wire_done(out3, (a + b : U32))
 
@@ -280,13 +279,13 @@ def wire_clean(out: Socket & Result<&1, &1, U32 & String, HTTP.Response>, +port:
   (s1, r1) = out
   do IO<U32>:
     +a : U32 = fail_code_req(r1, 400)
-    raw : Socket & Result<&1, &1, U32 & String, (U32 & U32) & HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~HTTP1.client.no_event, True{}, s1, HTTP1.x_h1.render_req("POST", "/echo", "127.0.0.1", port, Nil{}, HTTP.x_str_bytes("ho")), "POST", Nil{})
+    raw : Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, s1, HTTP1.x_h1.render_req("POST", "/echo", "127.0.0.1", port, Nil{}, HTTP.x_str_bytes("ho")), "POST", Nil{})
     out2 : Socket & Result<&1, &1, U32 & String, HTTP.Response> <- exch_drop(raw)
     wire_bad(out2, a, port)
 
 def wire_go(sock: Socket, +port: U32) -> IO(U32):
   do IO<U32>:
-    raw : Socket & Result<&1, &1, U32 & String, (U32 & U32) & HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~HTTP1.client.no_event, True{}, sock, HTTP1.x_h1.render_req("POST", "/echo", "127.0.0.1", port, [hdr("x", "a\r\nInjected: 1")], HTTP.x_str_bytes("hi")), "POST", Nil{})
+    raw : Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, sock, HTTP1.x_h1.render_req("POST", "/echo", "127.0.0.1", port, [hdr("x", "a\r\nInjected: 1")], HTTP.x_str_bytes("hi")), "POST", Nil{})
     out1 : Socket & Result<&1, &1, U32 & String, HTTP.Response> <- exch_drop(raw)
     wire_clean(out1, port)
 

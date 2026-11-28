@@ -57,13 +57,18 @@ def echo_h(req: HTTP.Request) -> IO(HTTP.Response):
     case HTTP.Request{+method, +path, +headers, +body}:
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, Nil{}})
 
-# Case 2 handler: the first data event answers the echo.
-def sh_echo(ev: HTTP.SrvEv) -> HTTP.SrvOut:
+# Case 2 handler: the data chunks push onto the app's accumulator, the
+# last chunk answers the echo of the whole body.
+def sh_echo(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
   match ev:
-    case HTTP.SrvReqHead{slot, head}:
-      HTTP.Continue{}
-    case HTTP.SrvReqData{slot, +chunk, fin}:
-      HTTP.RespondEarly{HTTP.Response{200, Nil{}, chunk}}
+    case HTTP1.H1ReqHead{head}:
+      HTTP1.H1Continue{Nil{}}
+    case HTTP1.H1ReqData{+chunk, fin, +rev}:
+      match fin:
+        case True{}:
+          HTTP1.H1Respond{HTTP.Response{200, Nil{}, HTTP.x_cat(HTTP.x_rev_push(chunk, rev))}}
+        case False{}:
+          HTTP1.H1Continue{HTTP.x_rev_push(chunk, rev)}
 
 # Cases 3 and 4 handler: answers the upgrade 101.
 def up_h(req: HTTP.Request) -> IO(HTTP.Response):

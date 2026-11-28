@@ -43,37 +43,37 @@ def is_cancel(chunk):
 law h_data_over:
   for over: Bool
   for chunk: List<&2, U32>
-  HTTP.SrvOut
+  HTTP1.H1SrvOut
 
 def h_data_over(over, chunk):
   match over:
     case True{}:
-      HTTP.RespondEarly{HTTP.Response{413, Nil{}, Nil{}}}
+      HTTP1.H1Respond{HTTP.Response{413, Nil{}, Nil{}}}
     case False{}:
-      HTTP.RespondEarly{HTTP.Response{200, Nil{}, chunk}}
+      HTTP1.H1Respond{HTTP.Response{200, Nil{}, chunk}}
 
 law h_data:
   for cancel: Bool
   for over: Bool
   for chunk: List<&2, U32>
-  HTTP.SrvOut
+  HTTP1.H1SrvOut
 
 def h_data(cancel, over, chunk):
   match cancel:
     case True{}:
-      HTTP.Cancel{}
+      HTTP1.H1Cancel{}
     case False{}:
       h_data_over(over, chunk)
 
 law h:
-  for ev: HTTP.SrvEv
-  HTTP.SrvOut
+  for ev: HTTP1.H1SrvEv
+  HTTP1.H1SrvOut
 
 def h(ev):
   match ev:
-    case HTTP.SrvReqHead{slot, head}:
-      HTTP.Continue{}
-    case HTTP.SrvReqData{slot, +chunk, fin}:
+    case HTTP1.H1ReqHead{head}:
+      HTTP1.H1Continue{Nil{}}
+    case HTTP1.H1ReqData{+chunk, +fin, rev}:
       h_data(is_cancel(chunk), over_cap(chunk), chunk)
 
 law score_echo:

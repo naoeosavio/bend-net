@@ -41,32 +41,37 @@ def echo(req: HTTP.Request) -> IO(HTTP.Response):
     case HTTP.Request{+method, +path, +headers, +body}:
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
 
-# The stream handler of case 4: the head continues, the first data
-# chunk answers the echo.
-def sh_echo(ev: HTTP.SrvEv) -> HTTP.SrvOut:
+# The stream handler of case 4: the head continues empty, the data
+# chunks push onto the app's own accumulator, the last chunk answers
+# the echo of the whole body.
+def sh_echo(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
   match ev:
-    case HTTP.SrvReqHead{slot, head}:
-      HTTP.Continue{}
-    case HTTP.SrvReqData{slot, +chunk, fin}:
-      HTTP.RespondEarly{HTTP.Response{200, Nil{}, chunk}}
+    case HTTP1.H1ReqHead{head}:
+      HTTP1.H1Continue{Nil{}}
+    case HTTP1.H1ReqData{+chunk, fin, +rev}:
+      match fin:
+        case True{}:
+          HTTP1.H1Respond{HTTP.Response{200, Nil{}, HTTP.x_cat(HTTP.x_rev_push(chunk, rev))}}
+        case False{}:
+          HTTP1.H1Continue{HTTP.x_rev_push(chunk, rev)}
 
 # The stream handler of case 5: the data event cancels, so the server
 # closes without a response.
-def sh_cancel(ev: HTTP.SrvEv) -> HTTP.SrvOut:
+def sh_cancel(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
   match ev:
-    case HTTP.SrvReqHead{slot, head}:
-      HTTP.Continue{}
-    case HTTP.SrvReqData{slot, +chunk, fin}:
-      HTTP.Cancel{}
+    case HTTP1.H1ReqHead{head}:
+      HTTP1.H1Continue{Nil{}}
+    case HTTP1.H1ReqData{chunk, fin, rev}:
+      HTTP1.H1Cancel{}
 
 # The stream handler of case 6: the answer carries a CR/LF inside a
 # header value, the classic response-splitting shape.
-def sh_bad(ev: HTTP.SrvEv) -> HTTP.SrvOut:
+def sh_bad(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
   match ev:
-    case HTTP.SrvReqHead{slot, head}:
-      HTTP.Continue{}
-    case HTTP.SrvReqData{slot, +chunk, fin}:
-      HTTP.RespondEarly{HTTP.Response{200, HTTP.Hdr{"x-echo", "v\r\nx-split: 1"} <> Nil{}, Nil{}}}
+    case HTTP1.H1ReqHead{head}:
+      HTTP1.H1Continue{Nil{}}
+    case HTTP1.H1ReqData{chunk, fin, rev}:
+      HTTP1.H1Respond{HTTP.Response{200, HTTP.Hdr{"x-echo", "v\r\nx-split: 1"} <> Nil{}, Nil{}}}
 
 # Request texts.
 def req_chunked() -> String:

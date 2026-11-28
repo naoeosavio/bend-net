@@ -178,20 +178,18 @@ def req_bytes(+port: U32, +body: String) ->
   HTTP1.x_h1.render_req("POST", "/echo", "127.0.0.1", port, Nil{},
     HTTP.x_str_bytes(body))
 
-# One exchange on the open socket over the modern lane (client.exch,
-# TASK-082): the answer carries the counts, the response and the
-# leftover seed; this ladder scores the response and keeps the socket,
-# so the extra fields drop here.
-def exch_drop(raw: Socket & Result<&1, &1, U32 & String, (U32 & U32) & HTTP.Response & List<&2, U32>>) ->
+# One exchange on the open socket over the whole-response chain: the
+# answer carries the response and the leftover; this ladder drops the
+# leftover and keeps the socket.
+def exch_drop(raw: Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>>) ->
   IO(Socket & Result<&1, &1, U32 & String, HTTP.Response>):
   (sock, r) = raw
   match r:
     case Fail{e}:
       IO.pure(Socket & Result<&1, &1, U32 & String, HTTP.Response>, (sock, Fail{e}))
-    case Done{ans}:
-      match ans:
-        case ((_t, _c), resp, _rest):
-          IO.pure(Socket & Result<&1, &1, U32 & String, HTTP.Response>, (sock, Done{resp}))
+    case Done{pr}:
+      (resp, _rest) = pr
+      IO.pure(Socket & Result<&1, &1, U32 & String, HTTP.Response>, (sock, Done{resp}))
 
 # One step of the sequential batch: score the response just read, then
 # either send the next request down the SAME socket (rest non-empty) or
@@ -213,7 +211,7 @@ def batch_next(got: Socket & Result<&1, &1, U32 & String, HTTP.Response>, +port:
   (sock, r) = got
   +acc : U32 = (sum + score_echo(want, r) : U32)
   do IO<U32>:
-    raw : Socket & Result<&1, &1, U32 & String, (U32 & U32) & HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~HTTP1.client.no_event, True{}, sock, req_bytes(port, next), "POST", Nil{})
+    raw : Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, sock, req_bytes(port, next), "POST", Nil{})
     out : Socket & Result<&1, &1, U32 & String, HTTP.Response> <- exch_drop(raw)
     batch_step(out, port, next, more, acc)
 
@@ -233,7 +231,7 @@ def batch_run(conn: Result<&1, &1, U32 & String, Socket>, +port: U32) ->
       IO.pure(U32, 0)
     case Done{sock}:
       do IO<U32>:
-        raw : Socket & Result<&1, &1, U32 & String, (U32 & U32) & HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~HTTP1.client.no_event, True{}, sock, req_bytes(port, "hello-0"), "POST", Nil{})
+        raw : Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, sock, req_bytes(port, "hello-0"), "POST", Nil{})
         out : Socket & Result<&1, &1, U32 & String, HTTP.Response> <- exch_drop(raw)
         batch_step(out, port, "hello-0", ["hello-1", "hello-2"], 0)
 
@@ -384,7 +382,7 @@ def plain_next(got: Socket & Result<&1, &1, U32 & String, HTTP.Response>, +port:
   (sock, r) = got
   +acc : U32 = (sum + score_echo(want, r) : U32)
   do IO<U32>:
-    raw : Socket & Result<&1, &1, U32 & String, (U32 & U32) & HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~HTTP1.client.no_event, True{}, sock, req_bytes(port, next), "POST", Nil{})
+    raw : Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, sock, req_bytes(port, next), "POST", Nil{})
     out : Socket & Result<&1, &1, U32 & String, HTTP.Response> <- exch_drop(raw)
     plain_step(out, port, next, more, acc)
 
@@ -404,7 +402,7 @@ def plain_run(conn: Result<&1, &1, U32 & String, Socket>, +port: U32) ->
       IO.pure(U32, 0)
     case Done{sock}:
       do IO<U32>:
-        raw : Socket & Result<&1, &1, U32 & String, (U32 & U32) & HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~HTTP1.client.no_event, True{}, sock, req_bytes(port, "hello-0"), "POST", Nil{})
+        raw : Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, sock, req_bytes(port, "hello-0"), "POST", Nil{})
         out : Socket & Result<&1, &1, U32 & String, HTTP.Response> <- exch_drop(raw)
         plain_step(out, port, "hello-0", ["hello-1", "hello-2"], 0)
 
@@ -489,7 +487,7 @@ def keep_step(got: Socket & Result<&1, &1, U32 & String, HTTP.Response>, +port: 
   (s1, r1) = got
   +a : U32 = score_echo("hello-0", r1)
   do IO<U32>:
-    raw : Socket & Result<&1, &1, U32 & String, (U32 & U32) & HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~HTTP1.client.no_event, True{}, s1, req_bytes(port, "hello-1"), "POST", Nil{})
+    raw : Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, s1, req_bytes(port, "hello-1"), "POST", Nil{})
     out : Socket & Result<&1, &1, U32 & String, HTTP.Response> <- exch_drop(raw)
     keep_end(out, a)
 
@@ -499,7 +497,7 @@ def keep_run(conn: Result<&1, &1, U32 & String, Socket>, +port: U32) -> IO(U32):
       IO.pure(U32, 0)
     case Done{sock}:
       do IO<U32>:
-        raw : Socket & Result<&1, &1, U32 & String, (U32 & U32) & HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~HTTP1.client.no_event, True{}, sock, req_bytes(port, "hello-0"), "POST", Nil{})
+        raw : Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, sock, req_bytes(port, "hello-0"), "POST", Nil{})
         out : Socket & Result<&1, &1, U32 & String, HTTP.Response> <- exch_drop(raw)
         keep_step(out, port)
 
