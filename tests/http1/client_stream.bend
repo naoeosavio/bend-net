@@ -12,8 +12,8 @@
 #                         5 bytes, 1 chunk.
 #   4. stream_chunked ..... client.stream.once against a canned chunked
 #                         answer of two chunks: 9 bytes, 2 chunks (the
-#                         last chunk carries the fin flag, so the count
-#                         stops at the data events).
+#                         terminator's synthetic fin event carries no
+#                         bytes, so the count stops at the data events).
 #   5. stream_on .......... client.stream.on (TCP), two requests on
 #                         the one connection: the counts add up.
 #   6. stream_cancel ...... the handler cancels at the head event: the
@@ -71,7 +71,12 @@
 #                         asks for more on a satisfied need (the
 #                         TASK-082 fix of the cl cut; the old NeedMore
 #                         starved a keep-alive recv forever).
-# Golden 20.
+#  21. stream_trail ...... a canned chunked answer with a trailing byte
+#                         after the terminator: the first DATA chunk
+#                         carries an early fin that the loop downgrades,
+#                         the terminator then fails the grammar, and the
+#                         stream answers Fail 400 — never a partial count.
+# Golden 21.
 import Base
 import ../../lib/tcp.bend as TCP
 import ../../lib/http1.bend as HTTP1
@@ -138,6 +143,11 @@ def resp_chunked() -> String:
 # 'z' is not a hex size: the decoder answers Bad at once.
 def resp_bad() -> String:
   "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nAB"
+
+# A trailing byte after the chunked terminator: the terminator fails
+# the grammar after the first chunk was already delivered.
+def resp_trail() -> String:
+  "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n0\r\n\r\nX"
 
 # The head claims 5 bytes and the side closes after 2: eof mid-body.
 def resp_eof() -> String:
@@ -226,6 +236,14 @@ def score_cancel(r: Result<&1, &1, U32 & String, U32 & U32>) -> U32:
     case Fail{e}:
       (code, msg) = e
       b2u(U32.is_eq(code, 8))
+    case Done{counts}:
+      0
+
+def score_stream_bad(r: Result<&1, &1, U32 & String, U32 & U32>) -> U32:
+  match r:
+    case Fail{e}:
+      (code, msg) = e
+      b2u(U32.is_eq(code, 400))
     case Done{counts}:
       0
 
@@ -360,6 +378,9 @@ def side_chunked(l: Listener) -> IO(Unit):
 def side_bad(l: Listener) -> IO(Unit):
   raw_side(~after_drain, l, resp_bad())
 
+def side_trail(l: Listener) -> IO(Unit):
+  raw_side(~after_drain, l, resp_trail())
+
 def side_eof(l: Listener) -> IO(Unit):
   raw_side(~after_eof, l, resp_eof())
 
@@ -439,6 +460,11 @@ def cli_fold_bad(port: U32) -> IO(U32):
   do IO<U32>:
     r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
     IO.pure(U32, score_err_resp(r, 400))
+
+def cli_stream_trail(port: U32) -> IO(U32):
+  do IO<U32>:
+    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_all, "127.0.0.1", port, "GET", "/up", Nil{}, Nil{})
+    IO.pure(U32, score_stream_bad(r))
 
 def cli_on_seed(port: U32) -> IO(U32):
   do IO<U32>:
@@ -588,9 +614,10 @@ def main() -> IO(U32):
     r : U32 <- case_client(~side_lenient, ~cli_req_big, 20657)
     s : U32 <- case_client(~side_big_chunk, ~cli_fold_big_chunk, 20658)
     t : U32 <- case_client(~side_500, ~cli_fold_500, 20659)
-    +total : U32 = (a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p + q + r + s + t : U32)
+    u : U32 <- case_client(~side_trail, ~cli_stream_trail, 20660)
+    +total : U32 = (a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p + q + r + s + t + u : U32)
     w : Unit <- IO.print(U32.show(total))
     z : Unit <- IO.die(Unit, 0, "")
     return total
 
-#|20
+#|21
