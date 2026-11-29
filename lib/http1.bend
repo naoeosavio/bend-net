@@ -2725,7 +2725,8 @@ def loop.server(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String,
           match o:
             case HTTP.Got{+chunk, +fin, +rest}:
               +seen2 = (seen + HTTP.x_len32(chunk) : U32)
-              loop.server(~recv, ~send, ~close, ~H, 7, got, acc, fuel, False{}, nbody, chunked, cl, rest, seen2, st2, server.stream.data_act(H(H1ReqData{chunk, fin, rev}), fin), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, rev, m, p, hs)
+              +fin2 = Bool.pick(Bool, Bool.and(chunked, fin), False{}, fin)
+              loop.server(~recv, ~send, ~close, ~H, 7, got, acc, fuel, False{}, nbody, chunked, cl, rest, seen2, st2, server.stream.data_act(H(H1ReqData{chunk, fin2, rev}), fin2), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, rev, m, p, hs)
             case HTTP.NeedMore{missing, +rest}:
               loop.server(~recv, ~send, ~close, ~H, 12, got, acc, fuel, False{}, nbody, chunked, cl, rest, seen, st2, server.stream.no_ans(), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, rev, m, p, hs)
             case HTTP.End{+rest}:

@@ -1,5 +1,5 @@
 # io (server_stream): the TASK-081 server loop of lib/http1.bend,
-# driven directly (no facade in the path). Seven cases, one connection
+# driven directly (no facade in the path). Eight cases, one connection
 # each, all over plaintext TCP templates:
 #   1. fold_chunk ......... a valid chunked POST on the buffered fold:
 #                          the loop decodes, answers 200 with the body
@@ -11,8 +11,9 @@
 #                          answered 400 twice (the respond ran, then the
 #                          rejoin path rendered a second status line);
 #                          a second status line in the raw fails the case.
-#   4. stream_chunk ....... the stream form: a chunked POST whose first
-#                          data event answers RespondEarly echo 200.
+#   4. stream_chunk ....... the stream form: a chunked POST whose chunks
+#                          accumulate in the handler and whose validated
+#                          terminator answers the echo of the whole body.
 #   5. stream_cancel ...... the stream form: the data event answers
 #                          Cancel; the connection closes with no bytes.
 #   6. stream_500 ......... the stream form: RespondEarly with a CR/LF
@@ -22,7 +23,12 @@
 #   7. head_431 ........... a request head past the 16384-byte cap: the
 #                          module answers 431 (the cap was pinned only by
 #                          the facade copy before this file).
-# Golden 7.
+#   8. stream_trail ...... the stream form with a trailing byte after the
+#                          chunked terminator: the first DATA chunk carries
+#                          an early fin that the loop downgrades, the
+#                          terminator then fails the grammar, and the peer
+#                          sees exactly one 400 — never a 200 first.
+# Golden 8.
 import Base
 import ../../lib/tcp.bend as TCP
 import ../../lib/http1.bend as HTTP1
@@ -97,6 +103,9 @@ def req_bad() -> String:
 
 def req_cl() -> String:
   "POST /up HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\nhi"
+
+def req_trail() -> String:
+  "POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nWiki\r\n0\r\n\r\nX"
 
 def req_big_head() -> String:
   "GET /a HTTP/1.1\r\nHost: a\r\nx-pad: " ++ filler(17000) ++ "\r\n\r\n"
@@ -351,6 +360,13 @@ def run_bad(b: Listener & U32, +req: String) -> IO(U32):
     conn : Result<&1, &1, U32 & String, Socket> <- TCP.connect("127.0.0.1", p)
     conn_bad(conn, req)
 
+def run_stream_bad(~side: Listener -> IO(Unit), b: Listener & U32, +req: String) -> IO(U32):
+  (l, p) = b
+  do IO<U32>:
+    chan : Chan(Unit) <- IO.fork(Unit, side(l))
+    conn : Result<&1, &1, U32 & String, Socket> <- TCP.connect("127.0.0.1", p)
+    conn_bad(conn, req)
+
 def case_hit(~side: Listener -> IO(Unit), +port: U32, +req: String, +want: String) -> IO(U32):
   do IO<U32>:
     b : Listener & U32 <- listen_any(8n, port)
@@ -376,6 +392,11 @@ def case_bad(+port: U32, +req: String) -> IO(U32):
     b : Listener & U32 <- listen_any(8n, port)
     run_bad(b, req)
 
+def case_stream_bad(~side: Listener -> IO(Unit), +port: U32, +req: String) -> IO(U32):
+  do IO<U32>:
+    b : Listener & U32 <- listen_any(8n, port)
+    run_stream_bad(~side, b, req)
+
 def main() -> IO(U32):
   do IO<U32>:
     a : U32 <- case_hit2(~fold_side, 20610, req_chunked(), "HTTP/1.1 200", "Wikipedia")
@@ -385,9 +406,10 @@ def main() -> IO(U32):
     e : U32 <- case_eof(~stream_cancel_side, 20614, req_cl())
     f : U32 <- case_hit_not(~stream_bad_side, 20615, req_cl(), "HTTP/1.1 500", "x-split: 1")
     g : U32 <- case_hit(~stream_echo_side, 20616, req_big_head(), "HTTP/1.1 431")
-    +total : U32 = (a + b + c + d + e + f + g : U32)
+    h : U32 <- case_stream_bad(~stream_echo_side, 20617, req_trail())
+    +total : U32 = (a + b + c + d + e + f + g + h : U32)
     w : Unit <- IO.print(U32.show(total))
     z : Unit <- IO.die(Unit, 0, "")
     return total
 
-#|7
+#|8
