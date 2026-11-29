@@ -409,6 +409,13 @@ def up_h(req: HTTP.Request) -> IO(HTTP.Response):
     case HTTP.Request{+method, +path, +headers, +body}:
       IO.pure(HTTP.Response, HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}})
 
+def up_h_ev(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
+  match ev:
+    case HTTP1.H1ReqHead{head}:
+      HTTP1.H1Respond{HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}}
+    case HTTP1.H1ReqData{chunk, fin, rev}:
+      HTTP1.H1Cancel{}
+
 def tls_k_fin(sent: Socket & Result<&1, &1, U32 & String, Unit>) -> IO(Unit):
   (s3, _sr) = sent
   TLS.tls_close(s3)
@@ -435,7 +442,7 @@ def tls_k_echo(sock: Socket, rest: List<&2, U32>) -> IO(Unit):
     tls_k_sent(sent)
 
 def side_vec_tls(l: Listener) -> IO(Unit):
-  HTTP1.server.open.once_secure(~up_h, ~tls_k_echo, l, "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
+  HTTP1.server.open.ev.once_secure(~up_h_ev, ~up_h, ~tls_k_echo, l, "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
 
 # The echo through the lent handle: the triple's socket must be the TLS
 # handle, so the byte goes out and comes back through the TLS triple.

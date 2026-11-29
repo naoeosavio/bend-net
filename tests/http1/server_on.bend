@@ -9,10 +9,10 @@
 #                         two 200s (the buffered keep-alive loop).
 #   2. on_stream ........ server.stream.on: two CL POSTs on two
 #                         connections, two 200s (the stream loop).
-#   3. on_open .......... server.open.on: two upgrades, each with the
+#   3. on_open .......... server.open.ev.on: two upgrades, each with the
 #                         101 head and the rest echoed back (the
 #                         wsm-ready lane).
-#   4. on_open_secure ... server.open.on_secure: the same upgrade
+#   4. on_open_secure ... server.open.ev.on_secure: the same upgrade
 #                         twice over the TLS triple.
 # The forked loops never return, so main ends with IO.die (the
 # http2_client_cres pattern).
@@ -75,6 +75,13 @@ def up_h(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
       IO.pure(HTTP.Response, HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}})
+
+def up_h_ev(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
+  match ev:
+    case HTTP1.H1ReqHead{head}:
+      HTTP1.H1Respond{HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}}
+    case HTTP1.H1ReqData{chunk, fin, rev}:
+      HTTP1.H1Cancel{}
 
 # The ~K of case 3: echoes the rest through the lent socket, then
 # closes. A failed send still closes: the send error already ended the
@@ -275,10 +282,10 @@ def side_stream(l: Listener) -> IO(Unit):
   HTTP1.server.stream.on(~sh_echo, l)
 
 def side_open(l: Listener) -> IO(Unit):
-  HTTP1.server.open.on(~up_h, ~k_echo, l)
+  HTTP1.server.open.ev.on(~up_h_ev, ~up_h, ~k_echo, l)
 
 def side_open_secure(l: Listener) -> IO(Unit):
-  HTTP1.server.open.on_secure(~up_h, ~tls_k_echo, l, "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
+  HTTP1.server.open.ev.on_secure(~up_h_ev, ~up_h, ~tls_k_echo, l, "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
 
 def case_on(~side: Listener -> IO(Unit), ~drive: Socket -> IO(U32), +port: U32) -> IO(U32):
   do IO<U32>:

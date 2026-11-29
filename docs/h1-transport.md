@@ -94,11 +94,14 @@ grammar.
   (`head_act` / `data_act`). Only phase 6 reads the `out` pair from the
   frame step, so the dead hops carry a dummy; tuples are not `+`-bindable.
 
-## The upgrade lane (task-028 Phases 2–3)
+## The upgrade lane (task-028 Phases 2–3, TASK-085: events)
 
-The 101 handshake reuses the same triple, and adds two more templates.
-`~H: Request -> IO(Response)` answers the handshake, and
-`~K: Socket -> List<&2,U32> -> IO(Unit)` owns the socket after it.
+The 101 handshake reuses the same triple, and adds three more templates.
+`~H: H1SrvEv -> H1SrvOut` answers the handshake as stream events (the
+accumulator rides `H1Continue{rev}`); `~B: Request -> IO(Response)`
+serves the connections the handshake refuses, rejoining the buffered
+keep-alive machine; `~K: Socket -> List<&2,U32> -> IO(Unit)` owns the
+socket after a 101.
 
 - Client: `x_h1.cli.exch.open` renders with `upgrade=True` and stops at the
   head of the merged `x_h1.cli` chain with `upg=True`. A non-101 answer is
@@ -125,9 +128,9 @@ migration record: what was deleted, what was threaded, and the golden gate
 
 `lib/wsm.bend` (the one WebSocket implementation, `ws://` + `wss://`) is
 the only caller of the upgrade lane, and it rides `lib/http1.bend`
-directly (TASK-081 Phase 2). The client side dials itself and calls
+directly (TASK-081 Phase 2, TASK-085: `server.open.ev.*`). The client side dials itself and calls
 `client.open.exch`. The server side runs its own accept loops over
-`server.open.start` and `server.open.conn`; their `~K` runs the frame loop
+`server.open.ev.start` and `server.open.ev.conn`; their `~K` runs the frame loop
 on the socket that the lane handed over. The documentation of the WSM
 surface is in `README.md` (`## WebSocket (WSM)`) and in
 `tasks/task-081-h1-quatro-loops.md` (Phase 2). This surface holds the
