@@ -52,10 +52,10 @@ def hit_101_rest(r: Result<&1, &1, U32 & String, String>, +want: String) -> U32 
         b2u(String.contains(raw, want)))
 
 # Case 1 handler: answers 200, never upgrades.
-def echo_h(req: HTTP.Request) -> IO(HTTP.Response):
+def echo_h(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, Nil{}})
+      HTTP.Response{200, Nil{}, Nil{}}
 
 # Case 2 handler: the data chunks push onto the app's accumulator, the
 # last chunk answers the echo of the whole body.

@@ -2366,12 +2366,10 @@ def server.respond(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & Stri
         sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(sock, x_h1.show_resp(status, headers, body))
         server.sent_keep(~recv, ~send, ~close, sent, keep, rest)
 
-def server.answer(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: HTTP.Request -> IO(HTTP.Response), got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +req: HTTP.Request, keep: Bool, +rest: List<&2, U32>) ->
+def server.answer(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: HTTP.Request -> HTTP.Response, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +req: HTTP.Request, keep: Bool, +rest: List<&2, U32>) ->
   IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   (s, r) = got
-  do IO<Socket & Result<&1, &1, U32 & String, List<&2, U32>>>:
-    resp : HTTP.Response <- H(req)
-    server.respond(~recv, ~send, ~close, s, server.safe_resp(resp), keep, rest)
+  server.respond(~recv, ~send, ~close, s, server.safe_resp(H(req)), keep, rest)
 
 def server.recv(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   (s0, r0) = got
@@ -2438,7 +2436,7 @@ def server.collect.got_route(over: Bool, chunked: Bool, fin: Bool) -> U32:
 # The collect answer: the request from the threaded head pieces
 # plus the folded body, through the answer ladder (the 500 guard,
 # the keep-alive seed, the close).
-def server.collect.answer(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~B: HTTP.Request -> IO(HTTP.Response), got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +m: String, +p: String, +hs: List<&2, HTTP.Hdr>, rev: List<&2, U32>, +rest: List<&2, U32>) ->
+def server.collect.answer(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~B: HTTP.Request -> HTTP.Response, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +m: String, +p: String, +hs: List<&2, HTTP.Hdr>, rev: List<&2, U32>, +rest: List<&2, U32>) ->
   IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   server.answer(~recv, ~send, ~close, ~B, got, HTTP.Request{m, p, hs, HTTP.x_cat(rev)}, Bool.not(x_h1.conn_close(hs)), rest)
 
@@ -2450,7 +2448,7 @@ def server.collect.answer(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32
 # ~B call per request. The rejoin of the 101 lane re-seeds this machine,
 # so a connection that answers an upgrade refusal keeps serving.
 @unsafe
-def loop.collect(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~B: HTTP.Request -> IO(HTTP.Response), phase: U32, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +acc: List<&2, U32>, fuel: Nat, found: Bool, +nbody: Bool, +chunked: Bool, +cl: U32, +pending: List<&2, U32>, +seen: U32, +cst: HTTP.ChunkSt, ans: U32 & List<&2, U32> & HTTP.Response, out: HTTP.ChunkSt & HTTP.UnitOut, head: Result<&1, &1, U32 & String, HTTP.H1Head> & List<&2, U32>, +rev: List<&2, U32>, +m: String, +p: String, +hs: List<&2, HTTP.Hdr>) -> IO(Unit):
+def loop.collect(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~B: HTTP.Request -> HTTP.Response, phase: U32, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +acc: List<&2, U32>, fuel: Nat, found: Bool, +nbody: Bool, +chunked: Bool, +cl: U32, +pending: List<&2, U32>, +seen: U32, +cst: HTTP.ChunkSt, ans: U32 & List<&2, U32> & HTTP.Response, out: HTTP.ChunkSt & HTTP.UnitOut, head: Result<&1, &1, U32 & String, HTTP.H1Head> & List<&2, U32>, +rev: List<&2, U32>, +m: String, +p: String, +hs: List<&2, HTTP.Hdr>) -> IO(Unit):
   match phase:
     case 0:
       (s0, r0) = got
@@ -2746,7 +2744,7 @@ def server.stream.on.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32
 
 # The buffered form: the loop collects the whole request and the IO
 # handler answers it once.
-def server.collect.on.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~B: HTTP.Request -> IO(HTTP.Response), m: Listener & Result<&1, &1, U32 & String, Socket>) ->
+def server.collect.on.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~B: HTTP.Request -> HTTP.Response, m: Listener & Result<&1, &1, U32 & String, Socket>) ->
   IO(Listener):
   server.conn(~(sock => loop.collect(~recv, ~send, ~close, ~B, 0, (sock, Done{Nil{}}), Nil{}, 64n, False{}, False{}, False{}, 0, Nil{}, 0, x_h1.chunk_init(), server.stream.no_ans(), (x_h1.chunk_init(), HTTP.End{Nil{}}), server.stream.no_head(), Nil{}, "", "", Nil{})), m)
 
@@ -2795,20 +2793,20 @@ def server.stream.on_secure(~H: H1SrvEv -> H1SrvOut, l: Listener, +cert: String,
     z : Unit <- server.stream.on_secure(~H, l2, cert, key)
     return z
 
-def server.once(~B: HTTP.Request -> IO(HTTP.Response), l: Listener) -> IO(Unit):
+def server.once(~B: HTTP.Request -> HTTP.Response, l: Listener) -> IO(Unit):
   do IO<Unit>:
     m : Listener & Result<&1, &1, U32 & String, Socket> <- server.accept(l)
     l2 : Listener <- server.collect.on.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~B, m)
     return Unit{}
 
-def server.once_secure(~B: HTTP.Request -> IO(HTTP.Response), l: Listener, +cert: String, +key: String) -> IO(Unit):
+def server.once_secure(~B: HTTP.Request -> HTTP.Response, l: Listener, +cert: String, +key: String) -> IO(Unit):
   do IO<Unit>:
     m : Listener & Result<&1, &1, U32 & String, Socket> <- server.accept_secure(l, cert, key)
     l2 : Listener <- server.collect.on.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~B, m)
     return Unit{}
 
 @unsafe
-def server.on(~B: HTTP.Request -> IO(HTTP.Response), l: Listener) -> IO(Unit):
+def server.on(~B: HTTP.Request -> HTTP.Response, l: Listener) -> IO(Unit):
   do IO<Unit>:
     m : Listener & Result<&1, &1, U32 & String, Socket> <- server.accept(l)
     l2 : Listener <- server.collect.on.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~B, m)
@@ -2816,7 +2814,7 @@ def server.on(~B: HTTP.Request -> IO(HTTP.Response), l: Listener) -> IO(Unit):
     return z
 
 @unsafe
-def server.on_secure(~B: HTTP.Request -> IO(HTTP.Response), l: Listener, +cert: String, +key: String) -> IO(Unit):
+def server.on_secure(~B: HTTP.Request -> HTTP.Response, l: Listener, +cert: String, +key: String) -> IO(Unit):
   do IO<Unit>:
     m : Listener & Result<&1, &1, U32 & String, Socket> <- server.accept_secure(l, cert, key)
     l2 : Listener <- server.collect.on.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~B, m)

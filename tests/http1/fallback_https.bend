@@ -52,7 +52,7 @@ def pure_h1_headers() -> U32:
   * b2u(Bool.not(String.contains(text, ":authority")))
   * b2u(Bool.not(String.contains(text, "keep-alive"))) : U32)
 
-def echo(req: HTTP.Request) -> IO(HTTP.Response):
+def echo(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
       # path ":" body as bytes, so the client sees the same "/echo:hello" the
@@ -62,7 +62,7 @@ def echo(req: HTTP.Request) -> IO(HTTP.Response):
       out : List<&2, U32> = List.append(&2, U32,
         List.append(&2, U32, HTTP.x_str_bytes(path), HTTP.x_str_bytes(":")),
         body)
-      IO.pure(HTTP.Response, HTTP.Response{200, [HTTP.Hdr{"X-HTTP1", "yes"}], out})
+      HTTP.Response{200, [HTTP.Hdr{"X-HTTP1", "yes"}], out}
 
 def server_side(listener: Listener) -> IO(String):
   do IO<String>:

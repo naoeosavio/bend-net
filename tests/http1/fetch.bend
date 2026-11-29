@@ -62,12 +62,12 @@ def chk(r):
 # Echo handler on the httpx shape: status 200, no headers, body back.
 law echo_service:
   for req: HTTP.Request
-  IO(HTTP.Response)
+  HTTP.Response
 
 def echo_service(req):
   match req:
     case HTTP.Request{method, path, headers, body}:
-      IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
+      HTTP.Response{200, Nil{}, body}
 
 law listen_retry:
   for port: U32

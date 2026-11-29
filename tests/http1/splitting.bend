@@ -199,10 +199,10 @@ def route_go(+headers: List<&2, HTTP.Hdr>, is_bad: Bool) -> HTTP.Response:
       HTTP.Response{200, Nil{},
         HTTP.x_str_bytes(seen_text(seen_go(headers, False{})))}
 
-def echo_service(req: HTTP.Request) -> IO(HTTP.Response):
+def echo_service(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{method, path, headers, body}:
-      IO.pure(HTTP.Response, route_go(headers, String.eq(path, "/bad")))
+      route_go(headers, String.eq(path, "/bad"))
 
 def body_ok(resp: HTTP.Response, +want: String) -> U32:
   match resp:

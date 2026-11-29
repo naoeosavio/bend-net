@@ -19,10 +19,10 @@ def b2u(b: Bool) -> U32:
     case False{}:
       0
 
-def hello_service(req: HTTP.Request) -> IO(HTTP.Response):
+def hello_service(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{method, path, headers, body}:
-      IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, HTTP.x_str_bytes("hello")})
+      HTTP.Response{200, Nil{}, HTTP.x_str_bytes("hello")}
 
 def text_ok(r: Result<&1, &1, U32 & String, String>) -> U32:
   match r:

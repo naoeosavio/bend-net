@@ -54,10 +54,10 @@ def answer(+body: List<&2, U32>, is_empty: Bool) -> HTTP.Response:
     case False{}:
       HTTP.Response{200, Nil{}, body}
 
-def echo(req: HTTP.Request) -> IO(HTTP.Response):
+def echo(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      IO.pure(HTTP.Response, answer(body, List.is_empty(&2, U32, body)))
+      answer(body, List.is_empty(&2, U32, body))
 
 def plain_url(+path: String, port: U32) -> String:
   "http://127.0.0.1:" ++ U32.show(port) ++ path

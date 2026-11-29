@@ -41,12 +41,7 @@ def b2u(b: Bool) -> U32:
 
 # The handler: 200 with the request body echoed as text, so the raw client
 # can read the decoded body straight out of the response.
-def echo_body(req: HTTP.Request) -> IO(HTTP.Response):
-  match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
-      IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, HTTP.x_str_bytes("OK:" ++ HTTP.x_bytes_str(body))})
-
-def echo_body_open(req: HTTP.Request) -> HTTP.Response:
+def echo_body(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
       HTTP.Response{200, Nil{}, HTTP.x_str_bytes("OK:" ++ HTTP.x_bytes_str(body))}
@@ -211,7 +206,7 @@ def plain_side(l: Listener) -> IO(Unit):
   HTTP1.server.on(~echo_body, l)
 
 def open_side(l: Listener) -> IO(Unit):
-  HTTP1.server.open.on(~echo_body_open, ~k_close, l)
+  HTTP1.server.open.on(~echo_body, ~k_close, l)
 
 def case_two(b: Listener & U32) -> IO(U32):
   (l, port) = b

@@ -46,10 +46,10 @@ def route_go(is_echo: Bool, is_chunk: Bool, is_close: Bool, +body: List<&2, U32>
     case _ _ _:
       HTTP.Response{404, cors(), Nil{}}
 
-def h1_h(req: HTTP.Request) -> IO(HTTP.Response):
+def h1_h(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{method, +path, headers, body}:
-      IO.pure(HTTP.Response, route_go(is_echo(path), is_chunk(path), is_close(path), body))
+      route_go(is_echo(path), is_chunk(path), is_close(path), body)
 
 def ws_h(ev: WSM.WSEv) -> IO(WSM.WSOut):
   match ev:

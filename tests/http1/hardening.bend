@@ -37,12 +37,7 @@ def b2u(b: Bool) -> U32:
     case False{}:
       0
 
-def echo(req: HTTP.Request) -> IO(HTTP.Response):
-  match req:
-    case HTTP.Request{method, path, headers, body}:
-      IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
-
-def echo_open(req: HTTP.Request) -> HTTP.Response:
+def echo(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{method, path, headers, body}:
       HTTP.Response{200, Nil{}, body}
@@ -152,7 +147,7 @@ def server_side(l: Listener) -> IO(Unit):
   HTTP1.server.on(~echo, l)
 
 def open_side(l: Listener) -> IO(Unit):
-  HTTP1.server.open.on(~echo_open, ~k_close, l)
+  HTTP1.server.open.on(~echo, ~k_close, l)
 
 def stream_side(l: Listener) -> IO(Unit):
   HTTP1.server.stream.on(~sh, l)

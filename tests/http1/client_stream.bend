@@ -90,10 +90,10 @@ def b2u(b: Bool) -> U32:
       0
 
 # The buffered fold server: echoes the folded request body, keep-alive.
-def echo(req: HTTP.Request) -> IO(HTTP.Response):
+def echo(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
+      HTTP.Response{200, Nil{}, body}
 
 # 3000 headers of "x-pad: aaaa": a ~39 KB block, past the old render
 # wall (Base's List.append faults near 32k cells on its first side).
@@ -108,10 +108,10 @@ def big_hs() -> List<&2, HTTP.Hdr>:
   pad_hdrs(3000n, Nil{})
 
 # The big-header answer handler.
-def big_h(req: HTTP.Request) -> IO(HTTP.Response):
+def big_h(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      IO.pure(HTTP.Response, HTTP.Response{200, big_hs(), body})
+      HTTP.Response{200, big_hs(), body}
 
 # The stream handler that never stops the read.
 def h_all(ev: HTTP.StreamEv) -> HTTP.StreamOut:

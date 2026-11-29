@@ -77,10 +77,10 @@ def bulk_check(r: Result<&1, &1, (U32 & String), List<&2, U32>>) -> IO(U32):
       IO.pure(U32, bulk_score(body))
 
 # Server: one fixed 96 KB body per request, whatever was asked.
-def bulk_service(req: HTTP.Request) -> IO(HTTP.Response):
+def bulk_service(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{method, path, headers, body}:
-      IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, bulk(U32.to_nat(BULK_LEN()))})
+      HTTP.Response{200, Nil{}, bulk(U32.to_nat(BULK_LEN()))}
 
 def listen_retry(port: U32, r: Result<&1, &1, (U32 & String), Listener>, rest: IO(Listener & U32)) -> IO(Listener & U32):
   match r:

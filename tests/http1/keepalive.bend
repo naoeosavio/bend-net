@@ -135,17 +135,17 @@ def vectors() -> U32:
 # scenario-G fold handler below speaks the module types instead: the two
 # type systems are distinct since the split, and a handler bound for one
 # lane does not typecheck against the other.
-def echo(req: HTTP.Request) -> IO(HTTP.Response):
+def echo(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{method, path, headers, body}:
-      IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
+      HTTP.Response{200, Nil{}, body}
 
 # The module's fold handler (scenario G): the same echo over the module's
 # core types.
-def echo_fold(req: HTTP.Request) -> IO(HTTP.Response):
+def echo_fold(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{method, path, headers, body}:
-      IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
+      HTTP.Response{200, Nil{}, body}
 
 # Scores a response of the module's core type (the ladders that read
 # through the module's client leaves).
