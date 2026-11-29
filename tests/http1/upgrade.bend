@@ -34,13 +34,6 @@ def up_h(req: HTTP.Request) -> IO(HTTP.Response):
     case HTTP.Request{+method, +path, +headers, +body}:
       IO.pure(HTTP.Response, HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}})
 
-def up_h_ev(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
-  match ev:
-    case HTTP1.H1ReqHead{head}:
-      HTTP1.H1Respond{HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}}
-    case HTTP1.H1ReqData{chunk, fin, rev}:
-      HTTP1.H1Cancel{}
-
 def up_k_done(sent: Socket & Result<&1, &1, U32 & String, Unit>) -> IO(Unit):
   (s2, r2) = sent
   TLS.tls_close(s2)
@@ -139,7 +132,7 @@ def cli_round(+port: U32) -> IO(U32):
 
 def up_side(l: Listener) -> IO(U32):
   do IO<U32>:
-    x : Unit <- HTTP1.server.open.ev.once_secure(~up_h_ev, ~up_h, ~up_k, l, "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
+    x : Unit <- HTTP1.server.open.once_secure(~up_h, ~up_k, l, "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
     IO.pure(U32, 0)
 
 def run_up(b: Listener & U32) -> IO(U32):
@@ -152,13 +145,6 @@ def ok_h(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, Nil{}})
-
-def ok_h_ev(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
-  match ev:
-    case HTTP1.H1ReqHead{head}:
-      HTTP1.H1Respond{HTTP.Response{200, Nil{}, Nil{}}}
-    case HTTP1.H1ReqData{chunk, fin, rev}:
-      HTTP1.H1Cancel{}
 
 # Unreached on the deny lane (anything else answers, never ~K): shut it.
 def never_k(sock: Socket, rest: List<&2, U32>) -> IO(Unit):
@@ -185,7 +171,7 @@ def cli_round_deny(+port: U32) -> IO(U32):
 
 def deny_side(l: Listener) -> IO(U32):
   do IO<U32>:
-    x : Unit <- HTTP1.server.open.ev.on_secure(~ok_h_ev, ~ok_h, ~never_k, l, "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
+    x : Unit <- HTTP1.server.open.on_secure(~ok_h, ~never_k, l, "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
     IO.pure(U32, 0)
 
 def run_deny(b: Listener & U32) -> IO(U32):

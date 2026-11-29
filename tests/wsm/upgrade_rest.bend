@@ -32,19 +32,12 @@ def srv_h(req: HTTP.Request) -> IO(HTTP.Response):
     case HTTP.Request{method, path, headers, body}:
       IO.pure(HTTP.Response, HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}})
 
-def srv_h_ev(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
-  match ev:
-    case HTTP1.H1ReqHead{head}:
-      HTTP1.H1Respond{HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}}
-    case HTTP1.H1ReqData{chunk, fin, rev}:
-      HTTP1.H1Cancel{}
-
 def srv_k(sock: Socket, rest: List<&2, U32>) -> IO(Unit):
   WSM.wsm_echo_one(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, sock, rest)
 
 def srv_side(l: Listener) -> IO(U32):
   do IO<U32>:
-    x : Unit <- HTTP1.server.open.ev.on(~srv_h_ev, ~srv_h, ~srv_k, l)
+    x : Unit <- HTTP1.server.open.on(~srv_h, ~srv_k, l)
     IO.pure(U32, 0)
 
 def cli_eof_got(got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +acc: List<&2, U32>) -> IO(U32):

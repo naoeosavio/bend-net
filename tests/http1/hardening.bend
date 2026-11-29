@@ -42,17 +42,6 @@ def echo(req: HTTP.Request) -> IO(HTTP.Response):
     case HTTP.Request{method, path, headers, body}:
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
 
-def echo_ev(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
-  match ev:
-    case HTTP1.H1ReqHead{head}:
-      HTTP1.H1Continue{Nil{}}
-    case HTTP1.H1ReqData{+chunk, fin, +rev}:
-      match fin:
-        case True{}:
-          HTTP1.H1Respond{HTTP.Response{200, Nil{}, HTTP.x_cat(HTTP.x_rev_push(chunk, rev))}}
-        case False{}:
-          HTTP1.H1Continue{HTTP.x_rev_push(chunk, rev)}
-
 # The head filler of the oversized case: one long header field, no blank
 # line until the end. @unsafe for the same reason the chunk test's filler
 # is: the checker reads `65 <> acc` as a non-decreasing argument.
@@ -158,7 +147,7 @@ def server_side(l: Listener) -> IO(Unit):
   HTTP1.server.on(~echo, l)
 
 def open_side(l: Listener) -> IO(Unit):
-  HTTP1.server.open.ev.on(~echo_ev, ~echo, ~k_close, l)
+  HTTP1.server.open.on(~echo, ~k_close, l)
 
 def stream_side(l: Listener) -> IO(Unit):
   HTTP1.server.stream.on(~sh, l)

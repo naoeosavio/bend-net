@@ -10,8 +10,8 @@
 # One module, one surface, two lanes, built on the HTTP library. The
 # handshake rides the H1 upgrade lane of the module: the wsm dials
 # itself (TLS.tls_connect_noalpn[_insecure] or TCPB.connect) and calls
-# client.open.exch; the accept loops drive server.open.ev.conn and
-# server.open.ev.start; frames ride tls.bend / tcp.bend directly once ~K
+# client.open.exch; the accept loops drive server.open.conn and
+# server.open.start; frames ride tls.bend / tcp.bend directly once ~K
 # owns the socket.
 # The codec (frames, mask, close, ping/pong, fragments) and the handshake
 # live in this file, ported def by def and adapted to HTTP.Hdr; the H1
@@ -2046,25 +2046,6 @@ def wsm_srv_h(req: HTTP.Request) -> IO(HTTP.Response):
     case HTTP.Request{+method, path, headers, body}:
       wsm_srv_h.go(method, wsm_validate(method, headers))
 
-# The event twin of the handshake validator (TASK-085 probe): the same
-# pure check, answered at the head on the stream contract. The
-# accumulator never fills — a handshake carries no body.
-def wsm_srv_h_ev.go(+m: String, vr: Result<&1, &1, U32 & String, String>) -> HTTP1.H1SrvOut:
-  match vr:
-    case Fail{e}:
-      HTTP1.H1Respond{HTTP.Response{400, Nil{}, Nil{}}}
-    case Done{+key}:
-      HTTP1.H1Respond{HTTP.Response{101, wsm_accept_hdrs(wsm_accept_of(key)), Nil{}}}
-
-def wsm_srv_h_ev(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
-  match ev:
-    case HTTP1.H1ReqHead{head}:
-      match head:
-        case HTTP.ReqHead{+method, +path, +headers}:
-          wsm_srv_h_ev.go(method, wsm_validate(method, headers))
-    case HTTP1.H1ReqData{chunk, fin, rev}:
-      HTTP1.H1Cancel{}
-
 def wsm_srv_h_sub.pick(+key: String, picked: Maybe<&2, String>) -> IO(HTTP.Response):
   match picked:
     case None{}:
@@ -2084,30 +2065,6 @@ def wsm_srv_h_sub(req: HTTP.Request, +wanted: List<&2, String>) -> IO(HTTP.Respo
   match req:
     case HTTP.Request{+method, path, headers, body}:
       wsm_srv_h_sub.go(method, wsm_validate_sub(method, headers, wanted))
-
-def wsm_srv_h_sub_ev.pick(+key: String, picked: Maybe<&2, String>) -> HTTP1.H1SrvOut:
-  match picked:
-    case None{}:
-      HTTP1.H1Respond{HTTP.Response{101, wsm_accept_hdrs(wsm_accept_of(key)), Nil{}}}
-    case Some{+p}:
-      HTTP1.H1Respond{HTTP.Response{101, wsm_accept_hdrs_sub(wsm_accept_of(key), p), Nil{}}}
-
-def wsm_srv_h_sub_ev.go(+m: String, vr: Result<&1, &1, U32 & String, String & Maybe<&2, String>>, +wanted: List<&2, String>) -> HTTP1.H1SrvOut:
-  match vr:
-    case Fail{e}:
-      HTTP1.H1Respond{HTTP.Response{400, Nil{}, Nil{}}}
-    case Done{pr}:
-      (key, picked) = pr
-      wsm_srv_h_sub_ev.pick(key, picked)
-
-def wsm_srv_h_sub_ev(ev: HTTP1.H1SrvEv, +wanted: List<&2, String>) -> HTTP1.H1SrvOut:
-  match ev:
-    case HTTP1.H1ReqHead{head}:
-      match head:
-        case HTTP.ReqHead{+method, +path, +headers}:
-          wsm_srv_h_sub_ev.go(method, wsm_validate_sub(method, headers, wanted), wanted)
-    case HTTP1.H1ReqData{chunk, fin, rev}:
-      HTTP1.H1Cancel{}
 
 # One-shot echo frame policy for serve_once: read one frame (rest-seeded,
 # masked-required like any server read), echo or pong it, close. Anything
@@ -2158,10 +2115,10 @@ def wsm_serve_once_k_plain(sock: Socket, rest: List<&2, U32>) -> IO(Unit):
   wsm_echo_one(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, sock, rest)
 
 def serve_once(sock: Socket) -> IO(Unit):
-  HTTP1.server.open.ev.start(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~wsm_srv_h_ev, ~wsm_srv_h, ~wsm_serve_once_k, sock)
+  HTTP1.server.open.start(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~wsm_srv_h, ~wsm_serve_once_k, sock)
 
 def serve_once_plain(sock: Socket) -> IO(Unit):
-  HTTP1.server.open.ev.start(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, ~wsm_srv_h_ev, ~wsm_srv_h, ~wsm_serve_once_k_plain, sock)
+  HTTP1.server.open.start(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, ~wsm_srv_h, ~wsm_serve_once_k_plain, sock)
 
 # Cleartext echo accept loop (TASK-036 Phase 1): one serve_once_plain per
 # accepted socket, no handler to write. Reuse: the body already exists
@@ -2185,7 +2142,7 @@ def ws_serve(l: Listener) -> IO(Unit):
     ws_serve(l2)
 
 # Session servers: the accept loop belongs to the wsm now, over the
-# module's open lane (HTTP1.server.open.ev.conn, the 101 lane of
+# module's open lane (HTTP1.server.open.conn, the 101 lane of
 # TASK-081) with the transport as templates — the facade and its type
 # boundary stay out of this file. The ~K lambdas close over the
 # caller's ~H (curried single binders — the dialect's lambda shape) and
@@ -2212,28 +2169,28 @@ def wsm_rewrap(~close: Socket -> IO(Unit), out: Socket & Result<&1, &1, U32 & St
 def server_on(~H: WSEv -> IO(WSOut), l: Listener, +cert: String, +key: String) -> IO(Unit):
   do IO<Unit>:
     accepted : Listener & Result<&1, &1, U32 & String, Socket> <- TLS.tls_accept_http1(l, cert, key)
-    l2 : Listener <- HTTP1.server.open.ev.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~wsm_srv_h_ev, ~wsm_srv_h, sock => rest => wsm_session_open(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~H, False{}, sock, rest), accepted)
+    l2 : Listener <- HTTP1.server.open.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~wsm_srv_h, sock => rest => wsm_session_open(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~H, False{}, sock, rest), accepted)
     server_on(~H, l2, cert, key)
 
 @unsafe
 def server_on_sub(~H: WSEv -> IO(WSOut), ~wanted: List<&2, String>, l: Listener, +cert: String, +key: String) -> IO(Unit):
   do IO<Unit>:
     accepted : Listener & Result<&1, &1, U32 & String, Socket> <- TLS.tls_accept_http1(l, cert, key)
-    l2 : Listener <- HTTP1.server.open.ev.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~ev => wsm_srv_h_sub_ev(ev, wanted), ~req => wsm_srv_h_sub(req, wanted), sock => rest => wsm_session_open(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~H, False{}, sock, rest), accepted)
+    l2 : Listener <- HTTP1.server.open.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~req => wsm_srv_h_sub(req, wanted), sock => rest => wsm_session_open(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~H, False{}, sock, rest), accepted)
     server_on_sub(~H, ~wanted, l2, cert, key)
 
 @unsafe
 def server_on_plain(~H: WSEv -> IO(WSOut), l: Listener) -> IO(Unit):
   do IO<Unit>:
     accepted : Listener & Result<&1, &1, U32 & String, Socket> <- TCP.accept(l)
-    l2 : Listener <- HTTP1.server.open.ev.conn(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, ~wsm_srv_h_ev, ~wsm_srv_h, sock => rest => wsm_session_open(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, ~H, False{}, sock, rest), accepted)
+    l2 : Listener <- HTTP1.server.open.conn(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, ~wsm_srv_h, sock => rest => wsm_session_open(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, ~H, False{}, sock, rest), accepted)
     server_on_plain(~H, l2)
 
 @unsafe
 def server_on_sub_plain(~H: WSEv -> IO(WSOut), ~wanted: List<&2, String>, l: Listener) -> IO(Unit):
   do IO<Unit>:
     accepted : Listener & Result<&1, &1, U32 & String, Socket> <- TCP.accept(l)
-    l2 : Listener <- HTTP1.server.open.ev.conn(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, ~ev => wsm_srv_h_sub_ev(ev, wanted), ~req => wsm_srv_h_sub(req, wanted), sock => rest => wsm_session_open(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, ~H, False{}, sock, rest), accepted)
+    l2 : Listener <- HTTP1.server.open.conn(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, ~req => wsm_srv_h_sub(req, wanted), sock => rest => wsm_session_open(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, ~H, False{}, sock, rest), accepted)
     server_on_sub_plain(~H, ~wanted, l2)
 
 # Session clients: dial, upgrade over the H1 lane, validate 101 + Accept,

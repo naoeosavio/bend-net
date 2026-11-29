@@ -1,5 +1,5 @@
-# io (server_open): the TASK-081 open server lane (loop.pre.open
-# feeding server.open) of lib/http1.bend, driven directly, no facade in
+# io (server_open): the TASK-081 open server lane (loop.open feeding
+# server.open.answer) of lib/http1.bend, driven directly, no facade in
 # the path. Seven cases,
 # one connection each: cases 1-6 over plaintext TCP, case 7 over the
 # module's own secure twin with the test cert:
@@ -12,7 +12,7 @@
 #                          answer rides the normal respond and the
 #                          connection rejoins loop.server; two GETs on
 #                          one socket, two 200s. The side rides
-#                          server.open.ev.once, the named TCP accept.
+#                          server.open.once, the named TCP accept.
 #   3. head_431 ........... a head past the 16384-byte cap: the open
 #                          loop's own head reader answers 431 and
 #                          closes.
@@ -30,8 +30,8 @@
 #                          server.open.once_secure and the TLS triple:
 #                          the 101 head, the rest to ~K and the echo
 #                          back, all over the secure accept.
-# Cases 1, 3, 4, 5 and 6 ride server.open.ev.start (the exact call shape
-# the wsm lane makes, TASK-082); case 2 rides server.open.ev.once and case
+# Cases 1, 3, 4, 5 and 6 ride server.open.start (the exact call shape
+# the wsm lane makes, TASK-082); case 2 rides server.open.once and case
 # 7 rides its secure twin.
 # Golden 7.
 import Base
@@ -84,13 +84,6 @@ def up_h(req: HTTP.Request) -> IO(HTTP.Response):
     case HTTP.Request{+method, +path, +headers, +body}:
       IO.pure(HTTP.Response, HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}})
 
-def up_h_ev(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
-  match ev:
-    case HTTP1.H1ReqHead{head}:
-      HTTP1.H1Respond{HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}}
-    case HTTP1.H1ReqData{chunk, fin, rev}:
-      HTTP1.H1Cancel{}
-
 # Case 2 handler: never upgrades, so every answer rejoins the keep-alive
 # loop.
 def refuse_h(req: HTTP.Request) -> IO(HTTP.Response):
@@ -98,25 +91,11 @@ def refuse_h(req: HTTP.Request) -> IO(HTTP.Response):
     case HTTP.Request{+method, +path, +headers, +body}:
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, Nil{}})
 
-def refuse_h_ev(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
-  match ev:
-    case HTTP1.H1ReqHead{head}:
-      HTTP1.H1Respond{HTTP.Response{200, Nil{}, Nil{}}}
-    case HTTP1.H1ReqData{chunk, fin, rev}:
-      HTTP1.H1Cancel{}
-
 # Case 4 handler: the response-splitting shape inside a 101 header value.
 def bad_h(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
       IO.pure(HTTP.Response, HTTP.Response{101, [HTTP.Hdr{"x-echo", "v\r\nx-split: 1"}], Nil{}})
-
-def bad_h_ev(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
-  match ev:
-    case HTTP1.H1ReqHead{head}:
-      HTTP1.H1Respond{HTTP.Response{101, [HTTP.Hdr{"x-echo", "v\r\nx-split: 1"}], Nil{}}}
-    case HTTP1.H1ReqData{chunk, fin, rev}:
-      HTTP1.H1Cancel{}
 
 # Case 5's answer on the decoded body check, one def so the match
 # scrutinizes a parameter, not a computed value.
@@ -127,33 +106,12 @@ def up_chunk_ok(ok: Bool) -> IO(HTTP.Response):
     case False{}:
       IO.pure(HTTP.Response, HTTP.Response{500, Nil{}, Nil{}})
 
-def up_chunk_resp.go(ok: Bool) -> HTTP.Response:
-  match ok:
-    case True{}:
-      HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}
-    case False{}:
-      HTTP.Response{500, Nil{}, Nil{}}
-
-def up_chunk_resp(+body: List<&2, U32>) -> HTTP.Response:
-  up_chunk_resp.go(String.eq(HTTP.x_bytes_str(body), "Wikipedia"))
-
 # Case 5 handler: 101 only on the exact decoded body, so the answer pins
 # the chunked decode through the whole ladder.
 def up_chunk_h(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
       up_chunk_ok(String.eq(HTTP.x_bytes_str(body), "Wikipedia"))
-
-def up_chunk_h_ev(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
-  match ev:
-    case HTTP1.H1ReqHead{head}:
-      HTTP1.H1Continue{Nil{}}
-    case HTTP1.H1ReqData{+chunk, fin, +rev}:
-      match fin:
-        case True{}:
-          HTTP1.H1Respond{up_chunk_resp(HTTP.x_cat(HTTP.x_rev_push(chunk, rev)))}
-        case False{}:
-          HTTP1.H1Continue{HTTP.x_rev_push(chunk, rev)}
 
 # The ~K passed to every side but case 5's; only case 1 calls it (the
 # other sides never answer a 101 with a rest). It proves both deliveries
@@ -206,23 +164,23 @@ def req_big_head() -> String:
 
 # Server sides: accept here, then the entry under test. The wsm-shape side
 # makes the exact call the wsm lane makes.
-def wsm_conn(~H: HTTP1.H1SrvEv -> HTTP1.H1SrvOut, ~B: HTTP.Request -> IO(HTTP.Response), ~K: Socket -> List<&2, U32> -> IO(Unit), m: Listener & Result<&1, &1, U32 & String, Socket>) -> IO(Unit):
+def wsm_conn(~B: HTTP.Request -> IO(HTTP.Response), ~K: Socket -> List<&2, U32> -> IO(Unit), m: Listener & Result<&1, &1, U32 & String, Socket>) -> IO(Unit):
   (l, r) = m
   match r:
     case Fail{e}:
       Listener.close(l)
     case Done{sock}:
-      HTTP1.server.open.ev.start(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~H, ~B, ~K, sock)
+      HTTP1.server.open.start(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~B, ~K, sock)
 
-def wsm_side(~H: HTTP1.H1SrvEv -> HTTP1.H1SrvOut, ~B: HTTP.Request -> IO(HTTP.Response), ~K: Socket -> List<&2, U32> -> IO(Unit), l: Listener) -> IO(Unit):
+def wsm_side(~B: HTTP.Request -> IO(HTTP.Response), ~K: Socket -> List<&2, U32> -> IO(Unit), l: Listener) -> IO(Unit):
   do IO<Unit>:
     m : Listener & Result<&1, &1, U32 & String, Socket> <- TCP.accept(l)
-    x : Unit <- wsm_conn(~H, ~B, ~K, m)
+    x : Unit <- wsm_conn(~B, ~K, m)
     return Unit{}
 
 # Case 2's side: the named accept entry of the open family.
 def side_rejoin(l: Listener) -> IO(Unit):
-  HTTP1.server.open.ev.once(~refuse_h_ev, ~refuse_h, ~k_echo, l)
+  HTTP1.server.open.once(~refuse_h, ~k_echo, l)
 
 # Case 7's ~K: the echo through the lent socket over the TLS triple,
 # closed with tls_close (the handle is opaque).
@@ -237,19 +195,19 @@ def tls_k_echo(sock: Socket, rest: List<&2, U32>) -> IO(Unit):
 
 # Case 7's side: the secure twin of the open family, over the test cert.
 def side_secure(l: Listener) -> IO(Unit):
-  HTTP1.server.open.ev.once_secure(~up_h_ev, ~up_h, ~tls_k_echo, l, "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
+  HTTP1.server.open.once_secure(~up_h, ~tls_k_echo, l, "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
 
 def side_up(l: Listener) -> IO(Unit):
-  wsm_side(~up_h_ev, ~up_h, ~k_echo, l)
+  wsm_side(~up_h, ~k_echo, l)
 
 def side_bad(l: Listener) -> IO(Unit):
-  wsm_side(~bad_h_ev, ~bad_h, ~k_echo, l)
+  wsm_side(~bad_h, ~k_echo, l)
 
 def side_chunk(l: Listener) -> IO(Unit):
-  wsm_side(~up_chunk_h_ev, ~up_chunk_h, ~k_ok, l)
+  wsm_side(~up_chunk_h, ~k_ok, l)
 
 def side_trail(l: Listener) -> IO(Unit):
-  wsm_side(~up_h_ev, ~up_h, ~k_echo, l)
+  wsm_side(~up_h, ~k_echo, l)
 
 # Client drives of cases 1 and 5: the head read, then the echo read (the
 # echo can land in either read, so both score).

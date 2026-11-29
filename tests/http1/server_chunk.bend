@@ -46,17 +46,6 @@ def echo_body(req: HTTP.Request) -> IO(HTTP.Response):
     case HTTP.Request{+method, +path, +headers, +body}:
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, HTTP.x_str_bytes("OK:" ++ HTTP.x_bytes_str(body))})
 
-def echo_body_ev(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
-  match ev:
-    case HTTP1.H1ReqHead{head}:
-      HTTP1.H1Continue{Nil{}}
-    case HTTP1.H1ReqData{+chunk, fin, +rev}:
-      match fin:
-        case True{}:
-          HTTP1.H1Respond{HTTP.Response{200, Nil{}, HTTP.x_str_bytes("OK:" ++ HTTP.x_bytes_str(HTTP.x_cat(HTTP.x_rev_push(chunk, rev))))}}
-        case False{}:
-          HTTP1.H1Continue{HTTP.x_rev_push(chunk, rev)}
-
 # The ~K of the upgrade lane: only a 101 would call it, and this handler
 # never answers 101, so it just closes (kept a plain def, not IO.die, so a
 # surprise upgrade would end the case instead of the process).
@@ -217,7 +206,7 @@ def plain_side(l: Listener) -> IO(Unit):
   HTTP1.server.on(~echo_body, l)
 
 def open_side(l: Listener) -> IO(Unit):
-  HTTP1.server.open.ev.on(~echo_body_ev, ~echo_body, ~k_close, l)
+  HTTP1.server.open.on(~echo_body, ~k_close, l)
 
 def case_two(b: Listener & U32) -> IO(U32):
   (l, port) = b
