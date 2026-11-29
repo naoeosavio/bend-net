@@ -2034,34 +2034,34 @@ def wsm_session_open(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & St
 # or 400 (the lane rejoins/closes normally). The session loop never
 # sees a bad handshake.
 
-def wsm_srv_h.go(+m: String, vr: Result<&1, &1, U32 & String, String>) -> IO(HTTP.Response):
+def wsm_srv_h.go(+m: String, vr: Result<&1, &1, U32 & String, String>) -> HTTP.Response:
   match vr:
     case Fail{e}:
-      IO.pure(HTTP.Response, HTTP.Response{400, Nil{}, Nil{}})
+      HTTP.Response{400, Nil{}, Nil{}}
     case Done{+key}:
-      IO.pure(HTTP.Response, HTTP.Response{101, wsm_accept_hdrs(wsm_accept_of(key)), Nil{}})
+      HTTP.Response{101, wsm_accept_hdrs(wsm_accept_of(key)), Nil{}}
 
-def wsm_srv_h(req: HTTP.Request) -> IO(HTTP.Response):
+def wsm_srv_h(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{+method, path, headers, body}:
       wsm_srv_h.go(method, wsm_validate(method, headers))
 
-def wsm_srv_h_sub.pick(+key: String, picked: Maybe<&2, String>) -> IO(HTTP.Response):
+def wsm_srv_h_sub.pick(+key: String, picked: Maybe<&2, String>) -> HTTP.Response:
   match picked:
     case None{}:
-      IO.pure(HTTP.Response, HTTP.Response{101, wsm_accept_hdrs(wsm_accept_of(key)), Nil{}})
+      HTTP.Response{101, wsm_accept_hdrs(wsm_accept_of(key)), Nil{}}
     case Some{+p}:
-      IO.pure(HTTP.Response, HTTP.Response{101, wsm_accept_hdrs_sub(wsm_accept_of(key), p), Nil{}})
+      HTTP.Response{101, wsm_accept_hdrs_sub(wsm_accept_of(key), p), Nil{}}
 
-def wsm_srv_h_sub.go(+m: String, vr: Result<&1, &1, U32 & String, String & Maybe<&2, String>>) -> IO(HTTP.Response):
+def wsm_srv_h_sub.go(+m: String, vr: Result<&1, &1, U32 & String, String & Maybe<&2, String>>) -> HTTP.Response:
   match vr:
     case Fail{e}:
-      IO.pure(HTTP.Response, HTTP.Response{400, Nil{}, Nil{}})
+      HTTP.Response{400, Nil{}, Nil{}}
     case Done{pr}:
       (key, picked) = pr
       wsm_srv_h_sub.pick(key, picked)
 
-def wsm_srv_h_sub(req: HTTP.Request, +wanted: List<&2, String>) -> IO(HTTP.Response):
+def wsm_srv_h_sub(req: HTTP.Request, +wanted: List<&2, String>) -> HTTP.Response:
   match req:
     case HTTP.Request{+method, path, headers, body}:
       wsm_srv_h_sub.go(method, wsm_validate_sub(method, headers, wanted))

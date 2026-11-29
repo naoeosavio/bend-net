@@ -404,10 +404,10 @@ def run_vec_plain(b: Listener & U32) -> IO(U32):
 
 # The TLS open server for the vector twins: the handler answers the
 # upgrade 101, the ~K echoes the rest through the lent TLS handle.
-def up_h(req: HTTP.Request) -> IO(HTTP.Response):
+def up_h(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      IO.pure(HTTP.Response, HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}})
+      HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}
 
 def tls_k_fin(sent: Socket & Result<&1, &1, U32 & String, Unit>) -> IO(Unit):
   (s3, _sr) = sent

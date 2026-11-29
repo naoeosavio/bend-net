@@ -29,10 +29,10 @@ def b2u(b: Bool) -> U32:
 def up_hs() -> List<&2, HTTP.Hdr>:
   [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ=="}, HTTP.Hdr{"Sec-WebSocket-Version", "13"}]
 
-def up_h(req: HTTP.Request) -> IO(HTTP.Response):
+def up_h(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      IO.pure(HTTP.Response, HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}})
+      HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}
 
 def up_k_done(sent: Socket & Result<&1, &1, U32 & String, Unit>) -> IO(Unit):
   (s2, r2) = sent
@@ -141,10 +141,10 @@ def run_up(b: Listener & U32) -> IO(U32):
     c : Chan(U32) <- IO.fork(U32, up_side(l))
     cli_round(port)
 
-def ok_h(req: HTTP.Request) -> IO(HTTP.Response):
+def ok_h(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, Nil{}})
+      HTTP.Response{200, Nil{}, Nil{}}
 
 # Unreached on the deny lane (anything else answers, never ~K): shut it.
 def never_k(sock: Socket, rest: List<&2, U32>) -> IO(Unit):

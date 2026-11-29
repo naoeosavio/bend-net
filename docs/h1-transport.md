@@ -97,7 +97,7 @@ grammar.
 ## The upgrade lane (task-028 Phases 2–3, TASK-085: whole request)
 
 The 101 handshake reuses the same triple, and adds two more templates.
-`~H: Request -> IO(Response)` answers the handshake from the whole
+`~H: Request -> HTTP.Response` answers the handshake from the whole
 request (head plus folded body, 16384 cap, same grammar as the
 buffered lane); `~K: Socket -> List<&2,U32> -> IO(Unit)` owns the
 socket after a 101.

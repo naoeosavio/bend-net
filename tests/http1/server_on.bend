@@ -71,10 +71,10 @@ def sh_echo(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
           HTTP1.H1Continue{HTTP.x_rev_push(chunk, rev)}
 
 # Cases 3 and 4 handler: answers the upgrade 101.
-def up_h(req: HTTP.Request) -> IO(HTTP.Response):
+def up_h(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      IO.pure(HTTP.Response, HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}})
+      HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}
 
 # The ~K of case 3: echoes the rest through the lent socket, then
 # closes. A failed send still closes: the send error already ended the
