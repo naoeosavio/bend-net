@@ -3,10 +3,4 @@
 # prints "now passing" and does not fail the gate. A failure with no
 # line here fails the gate.
 #
-# RFC 9112 5.1: a server MUST answer 400 to whitespace between a field
-# name and the colon. The head parser accepts the line and answers 200.
-http1/1.2/4
-#
-# RFC 9112 9.3: an HTTP/1.0 request without keep-alive closes the
-# connection after the answer. The lane serves a second request on it.
-http1/1.1/4
+# The list is empty: all 24 cases pass.

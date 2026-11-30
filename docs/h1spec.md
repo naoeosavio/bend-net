@@ -45,22 +45,17 @@ HTTP/1.1 Conformance Tests
       ✔ 1: Valid request-line
       ✔ 2: Valid status-line
       ✔ 3: HTTP/1.0 request without Host
-      × 4: HTTP/1.0 connection close
-        -> RFC 9112 9.3: a 1.0 request without keep-alive closes the connection.
-           Expected: connection closed after the answer
-             Actual: connection stayed open
-...
-Failures:
+      ✔ 4: HTTP/1.0 connection close
 
-  1. HTTP Message
     1.2. Headers
-      × 4: Whitespace before the colon
-        -> RFC 9112 5.1: the server MUST answer 400 to whitespace before a colon.
-           Expected: status 400 and close
-             Actual: status 200
-
-Finished in 3.0215 seconds
-24 tests, 22 passed, 0 skipped, 2 failed
+      ✔ 1: Missing Host field
+      ✔ 2: Repeated Host field lines
+      ✔ 3: Empty Host field
+      ✔ 4: Whitespace before the colon
+      ✔ 5: Field section past 16 KiB
+...
+Finished in 0.0193 seconds
+24 tests, 24 passed, 0 skipped, 0 failed
 ```
 
 ## Os casos (24)
@@ -83,23 +78,13 @@ esperado).
 
 ## Medida
 
-2026-11-30: 24 casos, 22 passam, 2 desvios conhecidos, 3,02 s. O gate
-sai 0. O tempo vem do caso 1.1/4: ele espera o fecho da conexão e o
-servidor não fecha.
+2026-11-30: 24 casos, 24 passam, 0 desvio. O gate sai 0.
 
 ## Desvios conhecidos
 
-`http1/1.2/4` — RFC 9112 5.1: "A server MUST reject, with a response
-status code of 400 (Bad Request), any received request message that
-contains whitespace between a header field name and colon." O parser
-de head aceita `x-pad : 1` e responde 200.
-
-`http1/1.1/4` — RFC 9112 9.3: um pedido HTTP/1.0 sem `keep-alive` fecha
-a conexão após a resposta. A lane serve um segundo pedido na mesma
-conexão.
-
-Os dois casos ficam no `expected` até o fix entrar. O fix não muda o
-prober: o caso vira verde e a linha sai da lista.
+Nenhum. A lista já teve dois (`http1/1.2/4`, espaço antes dos
+dois-pontos, e `http1/1.1/4`, fecho 1.0): o fix entrou na fase 6 da
+task-086 e os dois viraram verde sem mudar o prober.
 
 ## Comparação com o servidor do Node
 
@@ -113,25 +98,19 @@ contra os dois e imprime os casos em que a resposta difere.
 
 ```
 case         bend   node
-http1/1.1/4  FAIL   PASS
 http1/1.2/2  PASS   FAIL
 http1/1.2/3  PASS   FAIL
-http1/1.2/4  FAIL   PASS
 http1/2.1/5  PASS   FAIL
 
-24 cases: bend 22 pass, node 21 pass, 5 differ
+24 cases: bend 24 pass, node 21 pass, 3 differ
 ```
 
 Leitura:
 
-- `1.1/4` e `1.2/4` são os desvios do Bend (RFC 9112 9.3 e 5.1). O
-  Node passa nos dois.
 - `1.2/2` e `1.2/3`: o Node aceita dois Host e um Host vazio, e a RFC
   9112 3.2 exige 400 nos dois casos. O Bend passa.
 - `2.1/5`: o teto de 16 KiB é política do Bend. O Node não tem teto e
   responde 200.
-- O Host ausente (`1.2/1`) e o espaço antes dos dois-pontos (`1.2/4`)
-  dão 400 no Node. O espaço confirma que o desvio é do Bend.
 - Uma diferença não é falha. Ela mostra a escolha de um servidor. Um
   caso que falha nos dois aponta para o prober ou para a regra.
 
