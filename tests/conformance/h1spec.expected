@@ -1,0 +1,8 @@
+# The known failures of h1spec against examples/http1/stress_h1.bend,
+# one case id per line. A line that passes today prints "now passing"
+# and does not fail the gate. A failure with no line here fails the
+# gate.
+#
+# The list is empty: all 21 cases pass (12 head rules, 8 body framing
+# cases, the 101 upgrade, the refuse-then-upgrade rejoin and the split
+# guard).
