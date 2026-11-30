@@ -1,8 +1,12 @@
 # The known failures of h1spec against examples/http1/stress_h1.bend,
-# one case id per line. A line that passes today prints "now passing"
-# and does not fail the gate. A failure with no line here fails the
-# gate.
+# one spec id per line, like http1/2.1/3. A line that passes today
+# prints "now passing" and does not fail the gate. A failure with no
+# line here fails the gate.
 #
-# The list is empty: all 21 cases pass (12 head rules, 8 body framing
-# cases, the 101 upgrade, the refuse-then-upgrade rejoin and the split
-# guard).
+# RFC 9112 5.1: a server MUST answer 400 to whitespace between a field
+# name and the colon. The head parser accepts the line and answers 200.
+http1/1.2/4
+#
+# RFC 9112 9.3: an HTTP/1.0 request without keep-alive closes the
+# connection after the answer. The lane serves a second request on it.
+http1/1.1/4

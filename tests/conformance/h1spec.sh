@@ -2,7 +2,8 @@
 # The H1 conformance gate (task-086). It builds the stress server from
 # examples/http1/stress_h1.bend, runs the prober
 # tests/conformance/h1spec.js against it and compares the failed cases
-# with tests/conformance/h1spec.expected.
+# with tests/conformance/h1spec.expected. The prober writes the same
+# JUnit XML report as h2spec, and the gate reads that report.
 #
 # Exit codes: 0 no failure outside the expected list, 1 a new failure, 2
 # the tool is missing, the port is busy, the server did not start or the
@@ -86,14 +87,19 @@ while : ; do
   fi
 
   printf 'run h1spec (attempt %s)\n' "$attempt"
-  "$node_bin" tests/conformance/h1spec.js 127.0.0.1 "$port" \
+  # The prober exits 1 when a case fails; the report is the result
+  # that counts.
+  "$node_bin" tests/conformance/h1spec.js \
+    -h 127.0.0.1 -p "$port" -o 3 -j "$work/report.xml" \
     > "$work/h1spec.log" 2>&1
   # Liveness probe on a fresh connection while the server is still up:
-  # one head case must PASS, or the run was not whole.
+  # the first case must pass, or the run was not whole. The summary
+  # proves that the selector matched one case.
   probe_ok=""
-  if "$node_bin" tests/conformance/h1spec.js 127.0.0.1 "$port" \
-      h1/9112-2.2-sanity-get > "$work/probe.log" 2>&1; then
-    grep -q '^PASS h1/9112-2.2-sanity-get' "$work/probe.log" && probe_ok="1"
+  if "$node_bin" tests/conformance/h1spec.js \
+      -h 127.0.0.1 -p "$port" -o 3 http1/1.1/1 \
+      > "$work/probe.log" 2>&1; then
+    grep -q '1 tests, 1 passed' "$work/probe.log" && probe_ok="1"
   fi
   stop_server
 
@@ -110,15 +116,29 @@ while : ; do
   break
 done
 
-if ! grep -q '^DONE ' "$work/h1spec.log"; then
+if [ ! -s "$work/report.xml" ]; then
   printf 'h1spec wrote no report:\n' >&2
   tail -20 "$work/h1spec.log" >&2
   exit 2
 fi
 
-# The failed cases: one "h1/..." id per FAIL line.
+# The failed case of each group: the classname attribute holds the
+# spec id, like http1/2.1/3, and the failure element follows its
+# testcase line. h2spec writes a failure element for a wrong answer and
+# an error element for a broken connection; h1spec writes failure for
+# both, and the pattern keeps the two names.
 got="$work/failed.txt"
-grep -oE '^FAIL h1/[^ ]+' "$work/h1spec.log" | awk '{print $2}' | sort -u > "$got"
+awk '
+  /<testcase / {
+    id = ""
+    if (match($0, /classname="[^"]*"/)) {
+      id = substr($0, RSTART + 11, RLENGTH - 12)
+    }
+  }
+  /<failure>|<error>/ {
+    print id
+  }
+' "$work/report.xml" | sort -u > "$got"
 
 want="$work/want.txt"
 grep -vE '^[[:space:]]*(#|$)' tests/conformance/h1spec.expected |
