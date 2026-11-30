@@ -101,6 +101,43 @@ conexão.
 Os dois casos ficam no `expected` até o fix entrar. O fix não muda o
 prober: o caso vira verde e a linha sai da lista.
 
+## Comparação com o servidor do Node
+
+```sh
+bash tests/conformance/h1spec_compare.sh
+```
+
+O script sobe a fixture Bend e o servidor padrão do Node
+(`tests/conformance/stress_h1_node.js`, `node:http`), roda o prober
+contra os dois e imprime os casos em que a resposta difere.
+
+```
+case         bend   node
+http1/1.1/4  FAIL   PASS
+http1/1.2/2  PASS   FAIL
+http1/1.2/3  PASS   FAIL
+http1/1.2/4  FAIL   PASS
+http1/2.1/5  PASS   FAIL
+
+24 cases: bend 22 pass, node 21 pass, 5 differ
+```
+
+Leitura:
+
+- `1.1/4` e `1.2/4` são os desvios do Bend (RFC 9112 9.3 e 5.1). O
+  Node passa nos dois.
+- `1.2/2` e `1.2/3`: o Node aceita dois Host e um Host vazio, e a RFC
+  9112 3.2 exige 400 nos dois casos. O Bend passa.
+- `2.1/5`: o teto de 16 KiB é política do Bend. O Node não tem teto e
+  responde 200.
+- O Host ausente (`1.2/1`) e o espaço antes dos dois-pontos (`1.2/4`)
+  dão 400 no Node. O espaço confirma que o desvio é do Bend.
+- Uma diferença não é falha. Ela mostra a escolha de um servidor. Um
+  caso que falha nos dois aponta para o prober ou para a regra.
+
+`H1SPEC_PORT` e `H1SPEC_NODE_PORT` trocam as portas. `H1SPEC_KEEP=1`
+mantém a pasta de trabalho com os dois relatórios XML e os logs.
+
 ## Os arquivos
 
 - `h1spec.js`: a CLI, o relatório de console e o relatório JUnit XML.
