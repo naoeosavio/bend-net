@@ -8,6 +8,7 @@ const DEFAULT_PORT = 18962;
 const PATH_ECHO = "/echo";
 const PATH_UP = "/up";
 const PATH_REFUSE = "/refuse";
+const PATH_FORCE_CLOSE = "/force-close";
 const PATH_SPLIT = "/split";
 const HEAD_101 = "HTTP/1.1 101 Switching Protocols\r\n" +
   "Upgrade: websocket\r\n" +
@@ -99,6 +100,9 @@ function answer_upgrade(req, socket, head) {
 const server = http.createServer((req, res) => {
   if (req.url === PATH_ECHO) {
     answer_echo(req, res);
+  } else if (req.url === PATH_FORCE_CLOSE) {
+    res.setHeader("Connection", "close");
+    res.end("x");
   } else if (req.url === PATH_REFUSE) {
     answer_empty(res, 200);
   } else {

@@ -37,7 +37,7 @@ def port_of(xs: List<String>, +dflt: U32) -> U32:
 def h_up() -> HTTP.Response:
   HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}
 
-def h_go(echo: Bool, up: Bool, refuse: Bool, split: Bool, +body: List<&2, U32>) -> HTTP.Response:
+def h_go(echo: Bool, up: Bool, refuse: Bool, split: Bool, force: Bool, +body: List<&2, U32>) -> HTTP.Response:
   match echo:
     case True{}:
       HTTP.Response{200, Nil{}, body}
@@ -54,12 +54,16 @@ def h_go(echo: Bool, up: Bool, refuse: Bool, split: Bool, +body: List<&2, U32>) 
                 case True{}:
                   HTTP.Response{101, [HTTP.Hdr{"x-echo", "v\r\nx-split: 1"}], Nil{}}
                 case False{}:
-                  HTTP.Response{404, Nil{}, Nil{}}
+                  match force:
+                    case True{}:
+                      HTTP.Response{200, [HTTP.Hdr{"connection", "close"}], Nil{}}
+                    case False{}:
+                      HTTP.Response{404, Nil{}, Nil{}}
 
 def h(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      h_go(String.eq(path, "/echo"), Bool.and(String.eq(method, "GET"), String.eq(path, "/up")), String.eq(path, "/refuse"), String.eq(path, "/split"), body)
+      h_go(String.eq(path, "/echo"), Bool.and(String.eq(method, "GET"), String.eq(path, "/up")), String.eq(path, "/refuse"), String.eq(path, "/split"), String.eq(path, "/force-close"), body)
 
 def k_sent(sent: Socket & Result<&1, &1, U32 & String, Unit>) -> IO(Unit):
   (s2, _r) = sent

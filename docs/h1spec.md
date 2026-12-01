@@ -58,7 +58,7 @@ Finished in 0.0193 seconds
 24 tests, 24 passed, 0 skipped, 0 failed
 ```
 
-## Os casos (27)
+## Os casos (28)
 
 1. HTTP Message: 1.1 Start-Line (request-line válida, status-line
    válida, HTTP/1.0 sem Host, fecho da conexão 1.0); 1.2 Headers (Host
@@ -70,8 +70,8 @@ Finished in 0.0193 seconds
    chunk, octeto após o terminador).
 3. Connection Management: 3.1 persistência (reuso, `Connection:
    close`, lista que ressuscita 1.0, lista que fecha, `close` vence
-   `keep-alive` na mesma lista); 3.2 pipeline; 3.3 upgrade (101,
-   upgrade após recusa).
+   `keep-alive` na mesma lista, fecho pedido pelo handler); 3.2
+   pipeline; 3.3 upgrade (101, upgrade após recusa).
 4. Message Safety: 4.1 response splitting (500 sem vazar o campo).
 
 O id é `http1/<seção>/<número>`. Cada caso declara `rfc` (a seção da
@@ -80,7 +80,7 @@ esperado).
 
 ## Medida
 
-2026-12-01: 27 casos, 27 passam, 0 desvios, 0,02 s. O gate sai 0. Respostas finais que fecham a conexão carregam `Connection: close` (RFC 9112 9.6).
+2026-12-01: 28 casos, 28 passam, 0 desvios, 0,02 s. O gate sai 0. Respostas finais que fecham a conexão carregam `Connection: close` (RFC 9112 9.6).
 
 ## Desvios conhecidos
 
@@ -105,8 +105,9 @@ http1/1.2/3  PASS   FAIL
 http1/2.1/5  PASS   FAIL
 http1/3.1/5  PASS   FAIL
 
-27 cases: bend 27 pass, node 23 pass, 4 differ
+28 cases: bend 28 pass, node 24 pass, 4 differ
 ```
+antes, `3.1/6` (fecho pedido pelo handler) passa nos dois lados: o Node honra o `Connection: close` do app e fecha, como o Bend.
 
 Leitura:
 

@@ -209,6 +209,13 @@ export const SUITE = {
           want: "status 200 and close",
           run: CASES.close_wins_list,
         },
+        {
+          desc: "Handler-requested close",
+          rfc: "9112 9.6",
+          req: "a handler close option closes the connection after the answer.",
+          want: "status 200, Connection: close, close",
+          run: CASES.force_close,
+        },
       ],
     },
     {

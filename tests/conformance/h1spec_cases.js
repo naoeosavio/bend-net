@@ -310,6 +310,24 @@ async function case_close_wins_list(ctx) {
   return expect_refusal(ctx, request, 200);
 }
 
+async function case_force_close(ctx) {
+  return with_socket(ctx, async (sock) => {
+    await Wire.send(sock, head("GET", "/force-close", [FIELD_HOST]));
+    const answer = await Wire.read_response(sock, null, ctx.timeout_ms);
+    if (Wire.status_of(answer.head) !== 200) {
+      return `status ${Wire.status_of(answer.head)}`;
+    }
+    if (!Wire.has_header(answer.head, "connection", "close")) {
+      return "no Connection: close";
+    }
+    const tail = await Wire.read_to_eof(sock, answer.over, ctx.timeout_ms);
+    if (!tail.closed) {
+      return "stayed open";
+    }
+    return null;
+  });
+}
+
 async function case_pipelining(ctx) {
   const fields = [FIELD_HOST, `${FIELD_LENGTH}: 2`];
   const one = `${head("POST", PATH_ECHO, fields)}hi`;
@@ -422,6 +440,7 @@ export const CASES = {
   keep_alive_list: case_keep_alive_list,
   close_list: case_close_list,
   close_wins_list: case_close_wins_list,
+  force_close: case_force_close,
   upgrade: case_upgrade,
   upgrade_after_refusal: case_upgrade_after_refusal,
   response_splitting: case_response_splitting,
