@@ -1860,14 +1860,16 @@ def client.open_insecure(+host: String, +port: U32, +method: String, +path: Stri
 
 # The conn arm of one streamed request: a dialed socket, the body
 # events to the handler, close. The templates stay open, so a caller
-# that dials itself drives the same core.
+# that dials itself drives the same core. The lane always closes after
+# the answer, so it announces "Connection: close" like the buffered
+# twin (RFC 9112 9.3).
 def client.stream.once.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: HTTP.StreamEv -> HTTP.StreamOut, conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, +method: String, +path: String, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
   match conn:
     case Fail{e}:
       IO.pure(Result<&1, &1, U32 & String, U32 & U32>, Fail{e})
     case Done{sock}:
       do IO<Result<&1, &1, U32 & String, U32 & U32>>:
-        out : Socket & Result<&1, &1, U32 & String, (U32 & U32) & HTTP.Response & List<&2, U32>> <- client.stream.exch(~recv, ~send, ~H, sock, x_h1.render_req(method, path, host, port, hs, body), method, Nil{})
+        out : Socket & Result<&1, &1, U32 & String, (U32 & U32) & HTTP.Response & List<&2, U32>> <- client.stream.exch(~recv, ~send, ~H, sock, x_h1.render_req(method, path, host, port, HTTP.Hdr{"connection", "close"} <> hs, body), method, Nil{})
         client.stream.fin(~close, out)
 
 # One streamed request over TCP: dial, count the body events, close.
@@ -1892,7 +1894,9 @@ def client.stream.once_insecure(~H: HTTP.StreamEv -> HTTP.StreamOut, +host: Stri
 
 # The conn arm of one buffered request: a dialed socket, one whole-
 # response exchange on the pure chain, close. The request rides one
-# HTTP.Request, the signature of the H2 client.once twin.
+# HTTP.Request, the signature of the H2 client.once twin. The lane
+# always closes after the answer, so it announces "Connection: close"
+# (RFC 9112 9.3: a client that never reuses the connection says so).
 def client.once.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, req: HTTP.Request) -> IO(Result<&1, &1, U32 & String, HTTP.Response>):
   match conn:
     case Fail{e}:
@@ -1901,7 +1905,7 @@ def client.once.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & St
       match req:
         case HTTP.Request{+method, +path, +hs, +body}:
           do IO<Result<&1, &1, U32 & String, HTTP.Response>>:
-            out : Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>> <- client.exch(~recv, ~send, ~close, sock, x_h1.render_req(method, path, host, port, hs, body), method, Nil{})
+            out : Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>> <- client.exch(~recv, ~send, ~close, sock, x_h1.render_req(method, path, host, port, HTTP.Hdr{"connection", "close"} <> hs, body), method, Nil{})
             client.once.fin(~close, out)
 
 # One buffered request over TCP: dial, fold the whole answer into one
