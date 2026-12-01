@@ -58,7 +58,7 @@ Finished in 0.0193 seconds
 24 tests, 24 passed, 0 skipped, 0 failed
 ```
 
-## Os casos (24)
+## Os casos (26)
 
 1. HTTP Message: 1.1 Start-Line (request-line válida, status-line
    válida, HTTP/1.0 sem Host, fecho da conexão 1.0); 1.2 Headers (Host
@@ -69,7 +69,8 @@ Finished in 0.0193 seconds
    (TE+CL, coding sem chunked final); 2.3 Chunked Coding (extensão de
    chunk, octeto após o terminador).
 3. Connection Management: 3.1 persistência (reuso, `Connection:
-   close`); 3.2 pipeline; 3.3 upgrade (101, upgrade após recusa).
+   close`, lista que ressuscita 1.0, lista que fecha); 3.2 pipeline;
+   3.3 upgrade (101, upgrade após recusa).
 4. Message Safety: 4.1 response splitting (500 sem vazar o campo).
 
 O id é `http1/<seção>/<número>`. Cada caso declara `rfc` (a seção da
@@ -78,7 +79,7 @@ esperado).
 
 ## Medida
 
-2026-11-30: 24 casos, 24 passam, 0 desvio. O gate sai 0.
+2026-11-30: 26 casos, 26 passam, 0 desvios, 0,02 s. O gate sai 0.
 
 ## Desvios conhecidos
 
@@ -102,7 +103,7 @@ http1/1.2/2  PASS   FAIL
 http1/1.2/3  PASS   FAIL
 http1/2.1/5  PASS   FAIL
 
-24 cases: bend 24 pass, node 21 pass, 3 differ
+26 cases: bend 26 pass, node 23 pass, 3 differ
 ```
 
 Leitura:

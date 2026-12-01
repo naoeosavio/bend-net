@@ -7,7 +7,8 @@
 # closes. Two vectors run the real head parser first, because
 # x_h1.forbidden filters the RENDER side only: a peer's
 # "connection: close" must survive parse_hs into the Request headers or
-# the policy would be dead code. All 10 vectors score 1.
+# the policy would be dead code. All 16 vectors score 1: v1-v10 pin
+# conn_close, v11-v16 pin x_h1.keep_open (version plus signal).
 #
 # Phase 2 — the reuse proof, four scenarios. A) server.once_h1 accepts
 # ONE connection and the client sends three POSTs over that same TLS
@@ -114,6 +115,36 @@ def raw_close_go(r: Result<&1, &1, U32 & String, List<&2, HTTP.Hdr>>, want: Bool
 def raw_want(raw: String, want: Bool) -> U32:
   raw_close_go(parse_head(raw), want)
 
+# keep_want(v11, hs, want): 1 iff x_h1.keep_open matches the verdict.
+# The head is built the way the parser builds it: ReqHead plus the
+# version bit the request line carried.
+def keep_want(is_11: Bool, +hs: List<&2, HTTP.Hdr>, want: Bool) -> U32:
+  b2u(bool_eq(HTTP1.x_h1.keep_open((Done{HTTP.H1Head{HTTP.ReqHead{"GET", "/echo", hs}, is_11}}, Nil{}), hs), want))
+
+# 1.1 without Connection stays open.
+def v11() -> U32:
+  keep_want(True{}, Nil{}, True{})
+
+# 1.1 with close closes.
+def v12() -> U32:
+  keep_want(True{}, h1("connection", "close"), False{})
+
+# 1.0 without Connection closes (RFC 9112 9.3).
+def v13() -> U32:
+  keep_want(False{}, Nil{}, False{})
+
+# 1.0 with keep-alive stays open.
+def v14() -> U32:
+  keep_want(False{}, h1("connection", "keep-alive"), True{})
+
+# 1.0 with a keep-alive item buried in the list stays open.
+def v15() -> U32:
+  keep_want(False{}, h1("connection", "keep-alive, Upgrade"), True{})
+
+# 1.1 with a close item buried in the list closes.
+def v16() -> U32:
+  keep_want(True{}, h1("connection", "x, close"), False{})
+
 # the parsed header list still carries "connection: close" -> close.
 def v9() -> U32:
   raw_want("GET / HTTP/1.1\r\nConnection: close\r\n\r\n", True{})
@@ -125,7 +156,8 @@ def v10() -> U32:
 def vectors() -> U32:
   +a : U32 = (v1() + v2() + v3() + v4() + v5() : U32)
   +b : U32 = (v6() + v7() + v8() + v9() + v10() : U32)
-  b2u(U32.is_eq((a + b : U32), 10))
+  +c : U32 = (v11() + v12() + v13() + v14() + v15() + v16() : U32)
+  b2u(U32.is_eq((a + b + c : U32), 16))
 
 # Phase 2: the batch over one connection.
 # ---------------------------------------------------------------------

@@ -96,28 +96,43 @@ def x_h1.forbidden(+name: String) -> Bool:
           Bool.or(x_h1.eq_ci(name, "transfer-encoding"),
             Bool.or(x_h1.eq_ci(name, "upgrade"), x_h1.eq_ci(name, "keep-alive")))))))
 
+# A connection option: one item of the comma list (RFC 9110 7.6.1
+# #connection-option). Whitespace around items is insignificant, and
+# the match is case-insensitive like the field name check.
+def x_h1.opt_has.go(vs: List<&2, String>, +want: String, acc: Bool) -> Bool:
+  match vs:
+    case Nil{}:
+      acc
+    case +o <> t:
+      x_h1.opt_has.go(t, want, Bool.or(acc, x_h1.eq_ci(String.trim(o), want)))
+
+def x_h1.opt_has(+v: String, +want: String) -> Bool:
+  x_h1.opt_has.go(String.split(v, ','), want, False{})
+
 # Keep-alive policy: the H1 server closes only when the request says so.
-# "connection: close" is the one signal — HTTP/1.1 keeps the connection
-# alive by default, and the client codec never renders the header
-# (x_h1.forbidden skips it), so a peer that sends it means it.
+# "connection: close" is one signal -- any item of the option list --
+# and HTTP/1.1 keeps the connection alive by default. The client codec
+# never renders the header (x_h1.forbidden skips it), so a peer that
+# sends it means it.
 def x_h1.conn_close.go(hs: List<&2, HTTP.Hdr>, acc: Bool) -> Bool:
   match hs:
     case Nil{}:
       acc
     case HTTP.Hdr{+n, +v} <> t:
-      x_h1.conn_close.go(t, Bool.or(acc, Bool.and(x_h1.eq_ci(n, "connection"), x_h1.eq_ci(v, "close"))))
+      x_h1.conn_close.go(t, Bool.or(acc, Bool.and(x_h1.eq_ci(n, "connection"), x_h1.opt_has(v, "close"))))
 
 def x_h1.conn_close(hs: List<&2, HTTP.Hdr>) -> Bool:
   x_h1.conn_close.go(hs, False{})
 
-# The keep-alive peer signal: an exact "Connection: keep-alive", the
-# mirror of conn_close (same exact-value granularity, not a substring).
+# The keep-alive peer signal: one "keep-alive" item in the option
+# list, the mirror of conn_close (same list granularity, not exact
+# value and not a substring).
 def x_h1.conn_keep.go(hs: List<&2, HTTP.Hdr>, acc: Bool) -> Bool:
   match hs:
     case Nil{}:
       acc
     case HTTP.Hdr{+n, +v} <> t:
-      x_h1.conn_keep.go(t, Bool.or(acc, Bool.and(x_h1.eq_ci(n, "connection"), x_h1.eq_ci(v, "keep-alive"))))
+      x_h1.conn_keep.go(t, Bool.or(acc, Bool.and(x_h1.eq_ci(n, "connection"), x_h1.opt_has(v, "keep-alive"))))
 
 def x_h1.conn_keep(hs: List<&2, HTTP.Hdr>) -> Bool:
   x_h1.conn_keep.go(hs, False{})

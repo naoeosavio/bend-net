@@ -188,6 +188,20 @@ export const SUITE = {
           want: "status 200 and close",
           run: CASES.close,
         },
+        {
+          desc: "Connection list keeps 1.0 open",
+          rfc: "9110 7.6.1",
+          req: "a keep-alive item anywhere in the list persists a 1.0 connection.",
+          want: "status 200 twice",
+          run: CASES.keep_alive_list,
+        },
+        {
+          desc: "Connection list closes",
+          rfc: "9110 7.6.1",
+          req: "a close item anywhere in the list ends the connection.",
+          want: "status 200 and close",
+          run: CASES.close_list,
+        },
       ],
     },
     {

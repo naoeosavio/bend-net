@@ -284,6 +284,27 @@ async function case_connection_close(ctx) {
   return expect_refusal(ctx, head("GET", PATH_ECHO, fields), 200);
 }
 
+async function case_keep_alive_list(ctx) {
+  return with_socket(ctx, async (sock) => {
+    let over = null;
+    for (let count = 0; count < 2; count += 1) {
+      await Wire.send(sock, `GET ${PATH_ECHO} HTTP/1.0\r\nHost: x\r\nConnection: keep-alive, Upgrade\r\n\r\n`);
+      const answer = await Wire.read_response(sock, over, ctx.timeout_ms);
+      over = answer.over;
+      const status = Wire.status_of(answer.head);
+      if (status !== 200) {
+        return `request ${count} status ${status}`;
+      }
+    }
+    return null;
+  });
+}
+
+async function case_close_list(ctx) {
+  const fields = [FIELD_HOST, "Connection: x, close"];
+  return expect_refusal(ctx, head("GET", PATH_ECHO, fields), 200);
+}
+
 async function case_pipelining(ctx) {
   const fields = [FIELD_HOST, `${FIELD_LENGTH}: 2`];
   const one = `${head("POST", PATH_ECHO, fields)}hi`;
@@ -393,6 +414,8 @@ export const CASES = {
   keep_alive: case_keep_alive,
   close: case_connection_close,
   pipelining: case_pipelining,
+  keep_alive_list: case_keep_alive_list,
+  close_list: case_close_list,
   upgrade: case_upgrade,
   upgrade_after_refusal: case_upgrade_after_refusal,
   response_splitting: case_response_splitting,
