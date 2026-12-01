@@ -58,16 +58,19 @@ Finished in 0.0193 seconds
 24 tests, 24 passed, 0 skipped, 0 failed
 ```
 
-## Os casos (28)
+## Os casos (39)
 
 1. HTTP Message: 1.1 Start-Line (request-line válida, status-line
-   válida, HTTP/1.0 sem Host, fecho da conexão 1.0); 1.2 Headers (Host
-   ausente, repetido e vazio, espaço antes dos dois-pontos, teto de
-   16 KiB com 431).
-2. Message Framing: 2.1 Content-Length (eco, CL repetido, CL inválido,
-   corpo incompleto, teto de 16 KiB com 413); 2.2 Transfer-Encoding
-   (TE+CL, coding sem chunked final); 2.3 Chunked Coding (extensão de
-   chunk, octeto após o terminador).
+   válida, HTTP/1.0 sem Host, fecho da conexão 1.0, alvo absoluto,
+   alvo asterisco, alvo autoridade, método inválido, método
+   desconhecido, versão sem suporte, versão inválida, HEAD sem
+   corpo); 1.2 Headers (Host ausente, repetido e vazio, espaço antes
+   dos dois-pontos, teto de 16 KiB com 431).
+2. Message Framing: 2.1 Content-Length (eco, zero, CL repetido, CL
+   inválido, corpo incompleto, teto de 16 KiB com 413); 2.2
+   Transfer-Encoding (TE+CL, coding sem chunked final, chunked não
+   final); 2.3 Chunked Coding (extensão de chunk, octeto após o
+   terminador, tamanho inválido).
 3. Connection Management: 3.1 persistência (reuso, `Connection:
    close`, lista que ressuscita 1.0, lista que fecha, `close` vence
    `keep-alive` na mesma lista, fecho pedido pelo handler); 3.2
@@ -80,7 +83,7 @@ esperado).
 
 ## Medida
 
-2026-12-01: 28 casos, 28 passam, 0 desvios, 0,02 s. O gate sai 0. Respostas finais que fecham a conexão carregam `Connection: close` (RFC 9112 9.6).
+2026-12-01: 39 casos, 39 passam, 0 desvios. O gate sai 0. Respostas finais que fecham a conexão carregam `Connection: close` (RFC 9112 9.6).
 
 ## Desvios conhecidos
 
@@ -100,12 +103,14 @@ contra os dois e imprime os casos em que a resposta difere.
 
 ```
 case         bend   node
+http1/1.1/10 PASS   FAIL
+http1/1.1/9  PASS   FAIL
 http1/1.2/2  PASS   FAIL
 http1/1.2/3  PASS   FAIL
-http1/2.1/5  PASS   FAIL
+http1/2.1/6  PASS   FAIL
 http1/3.1/5  PASS   FAIL
 
-28 cases: bend 28 pass, node 24 pass, 4 differ
+39 cases: bend 39 pass, node 33 pass, 6 differ
 ```
 antes, `3.1/6` (fecho pedido pelo handler) passa nos dois lados: o Node honra o `Connection: close` do app e fecha, como o Bend.
 
@@ -113,7 +118,9 @@ Leitura:
 
 - `1.2/2` e `1.2/3`: o Node aceita dois Host e um Host vazio, e a RFC
   9112 3.2 exige 400 nos dois casos. O Bend passa.
-- `2.1/5`: o teto de 16 KiB é política do Bend. O Node não tem teto e
+- `1.1/9` e `1.1/10`: o Node não volta 501 nem 505. O Bend volta 501
+  para método desconhecido e 505 para versão sem suporte.
+- `2.1/6`: o teto de 16 KiB é política do Bend. O Node não tem teto e
   responde 200.
 - `3.1/5`: o Node mantém aberto um 1.0 com `close, keep-alive`
   (o `keep-alive` vence lá). O Bend fecha: a lista de decisão da RFC
@@ -129,7 +136,7 @@ mantém a pasta de trabalho com os dois relatórios XML e os logs.
 
 - `h1spec.js`: a CLI, o relatório de console e o relatório JUnit XML.
 - `h1spec_suite.js`: a árvore de grupos e o texto de cada regra.
-- `h1spec_cases.js`: os 27 corpos de caso e os leitores de head
+- `h1spec_cases.js`: os 39 corpos de caso e os leitores de head
   compartilhados.
 - `h1spec_wire.js`: o socket cru, a leitura de head e corpo, e os
   parsers de linha.

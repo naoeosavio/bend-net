@@ -3,4 +3,4 @@
 # prints "now passing" and does not fail the gate. A failure with no
 # line here fails the gate.
 #
-# The list is empty: all 24 cases pass.
+# The list is empty: all 39 cases pass.

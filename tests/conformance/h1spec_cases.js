@@ -411,6 +411,103 @@ async function case_response_splitting(ctx) {
   return null;
 }
 
+async function case_absolute_form(ctx) {
+  return with_socket(ctx, async (sock) => {
+    await Wire.send(sock, head("GET", "http://x/echo", [FIELD_HOST]));
+    const answer = await Wire.read_response(sock, null, ctx.timeout_ms);
+    if (Wire.status_of(answer.head) !== 200) {
+      return `status ${Wire.status_of(answer.head)}`;
+    }
+    return null;
+  });
+}
+
+async function case_asterisk_form(ctx) {
+  return with_socket(ctx, async (sock) => {
+    await Wire.send(sock, head("OPTIONS", "*", [FIELD_HOST]));
+    const answer = await Wire.read_response(sock, null, ctx.timeout_ms);
+    if (Wire.status_of(answer.head) !== 200) {
+      return `status ${Wire.status_of(answer.head)}`;
+    }
+    return null;
+  });
+}
+
+async function case_authority_form(ctx) {
+  const request = head("CONNECT", "example.com:443", [FIELD_HOST]);
+  return with_socket(ctx, async (sock) => {
+    await Wire.send(sock, request);
+    const answer = await Wire.read_response(sock, null, ctx.timeout_ms);
+    if (Wire.status_of(answer.head) !== 200) {
+      return `status ${Wire.status_of(answer.head)}`;
+    }
+    return null;
+  });
+}
+
+async function case_method_invalid(ctx) {
+  const request = `GE@T ${PATH_ECHO} HTTP/1.1\r\n${FIELD_HOST}\r\n\r\n`;
+  return expect_refusal(ctx, request, 400);
+}
+
+async function case_method_unknown(ctx) {
+  return with_socket(ctx, async (sock) => {
+    await Wire.send(sock, head("FOO", PATH_ECHO, [FIELD_HOST]));
+    const answer = await Wire.read_response(sock, null, ctx.timeout_ms);
+    if (Wire.status_of(answer.head) !== 501) {
+      return `status ${Wire.status_of(answer.head)}`;
+    }
+    return null;
+  });
+}
+
+async function case_version_unsupported(ctx) {
+  const request = `GET ${PATH_ECHO} HTTP/2.0\r\n${FIELD_HOST}\r\n\r\n`;
+  return expect_refusal(ctx, request, 505);
+}
+
+async function case_version_bad(ctx) {
+  const request = `GET ${PATH_ECHO} HTP/1.1\r\n${FIELD_HOST}\r\n\r\n`;
+  return expect_refusal(ctx, request, 400);
+}
+
+async function case_head_no_body(ctx) {
+  return with_socket(ctx, async (sock) => {
+    await Wire.send(sock, head("HEAD", PATH_ECHO, [FIELD_HOST]));
+    const answer = await Wire.read_response(sock, null, ctx.timeout_ms);
+    if (Wire.status_of(answer.head) !== 200) {
+      return `status ${Wire.status_of(answer.head)}`;
+    }
+    if (answer.body.length !== 0) {
+      return `body ${answer.body.length} bytes`;
+    }
+    return null;
+  });
+}
+
+async function case_length_zero(ctx) {
+  const fields = [FIELD_HOST, `${FIELD_LENGTH}: 0`];
+  return with_socket(ctx, async (sock) => {
+    await Wire.send(sock, head("POST", PATH_ECHO, fields));
+    const answer = await Wire.read_response(sock, null, ctx.timeout_ms);
+    if (Wire.status_of(answer.head) !== 200) {
+      return `status ${Wire.status_of(answer.head)}`;
+    }
+    return null;
+  });
+}
+
+async function case_te_order(ctx) {
+  const fields = [FIELD_HOST, "Transfer-Encoding: chunked, gzip"];
+  return expect_refusal(ctx, head("POST", PATH_ECHO, fields), 400);
+}
+
+async function case_chunk_invalid(ctx) {
+  const fields = [FIELD_HOST, FIELD_CHUNKED];
+  const request = `${head("POST", PATH_ECHO, fields)}ZZ\r\n\r\n`;
+  return expect_refusal(ctx, request, 400);
+}
+
 /**
  * The case bodies, by short name. The suite module wires them into the
  * group tree.
@@ -420,20 +517,31 @@ export const CASES = {
   status_line: case_status_line,
   http_10: case_http_10,
   http_10_close: case_http_10_close,
+  absolute_form: case_absolute_form,
+  asterisk_form: case_asterisk_form,
+  authority_form: case_authority_form,
+  method_invalid: case_method_invalid,
+  method_unknown: case_method_unknown,
+  version_unsupported: case_version_unsupported,
+  version_bad: case_version_bad,
+  head_no_body: case_head_no_body,
   host_missing: case_host_missing,
   host_repeated: case_host_repeated,
   host_empty: case_host_empty,
   field_space: case_field_space_before_colon,
   head_cap: case_head_cap,
   length_echo: case_content_length_echo,
+  length_zero: case_length_zero,
   length_repeated: case_content_length_repeated,
   length_invalid: case_content_length_invalid,
   length_eof: case_content_length_eof,
   body_cap: case_body_cap,
   te_with_length: case_transfer_encoding_with_length,
   te_no_chunked: case_transfer_encoding_no_chunked,
+  te_order: case_te_order,
   chunked_extension: case_chunked_extension,
   chunked_trailing: case_chunked_trailing_octet,
+  chunked_invalid: case_chunk_invalid,
   keep_alive: case_keep_alive,
   close: case_connection_close,
   pipelining: case_pipelining,

@@ -269,8 +269,12 @@ def x_h1.reason(st: U32) -> String:
       "Request Header Fields Too Large"
     case 500:
       "Internal Error"
+    case 501:
+      "Not Implemented"
     case 502:
       "Bad Gateway"
+    case 505:
+      "Version Not Supported"
     case _:
       SNil{}
 
@@ -403,14 +407,131 @@ def x_h1.strip_cr(s: String) -> String:
     case SCon{+h, t}:
       x_h1.strip_cr.go(h, t, Char.is_eq(h, Chr{13}))
 
+# Caracter válido de método (RFC 9110 5.6.2 tchar).
+# ---------------------------------------------------------------------
+
+def x_h1.is_alpha_num(+code: U32) -> Bool:
+  Bool.or(Bool.and(U32.is_ge(code, 48), U32.is_le(code, 57)),
+    Bool.or(Bool.and(U32.is_ge(code, 65), U32.is_le(code, 90)),
+      Bool.and(U32.is_ge(code, 97), U32.is_le(code, 122))))
+
+def x_h1.is_tchar_sym.a(+code: U32) -> Bool:
+  Bool.or(U32.is_eq(code, 33),
+    Bool.or(U32.is_eq(code, 35),
+      Bool.or(U32.is_eq(code, 36),
+        Bool.or(U32.is_eq(code, 37),
+          Bool.or(U32.is_eq(code, 38), U32.is_eq(code, 39))))))
+
+def x_h1.is_tchar_sym.b(+code: U32) -> Bool:
+  Bool.or(U32.is_eq(code, 42),
+    Bool.or(U32.is_eq(code, 43),
+      Bool.or(U32.is_eq(code, 45),
+        Bool.or(U32.is_eq(code, 46),
+          Bool.or(U32.is_eq(code, 94), U32.is_eq(code, 95))))))
+
+def x_h1.is_tchar_sym.c(+code: U32) -> Bool:
+  Bool.or(U32.is_eq(code, 96),
+    Bool.or(U32.is_eq(code, 124), U32.is_eq(code, 126)))
+
+def x_h1.is_tchar(+c: Char) -> Bool:
+  +code = Char.to_u32(c)
+  Bool.or(x_h1.is_alpha_num(code),
+    Bool.or(x_h1.is_tchar_sym.a(code),
+      Bool.or(x_h1.is_tchar_sym.b(code), x_h1.is_tchar_sym.c(code))))
+
+def x_h1.method_ok.go(+s: String, acc: Bool) -> Bool:
+  match s:
+    case SNil{}:
+      acc
+    case SCon{+h, +t}:
+      x_h1.method_ok.go(t, Bool.and(acc, x_h1.is_tchar(h)))
+
+def x_h1.method_ok(+m: String) -> Bool:
+  match m:
+    case SNil{}:
+      False{}
+    case SCon{+h, +t}:
+      x_h1.method_ok.go(SCon{h, t}, True{})
+
+# Alvo da RFC 9112 3.2: origem, absoluto, autoridade e asterisco.
+# ---------------------------------------------------------------------
+
+def x_h1.target_is_star(+p: String) -> Bool:
+  String.eq(p, "*")
+
+def x_h1.target_is_origin(+p: String) -> Bool:
+  String.starts_with(p, "/")
+
+def x_h1.target_is_absolute(+p: String) -> Bool:
+  Bool.or(String.starts_with(p, "http://"),
+    String.starts_with(p, "https://"))
+
+def x_h1.target_is_authority(+p: String) -> Bool:
+  Bool.and(Bool.not(String.contains(p, "/")),
+    Bool.and(Bool.not(String.contains(p, " ")),
+      Bool.and(Bool.not(String.is_empty(p)),
+        Bool.not(String.eq(p, "*")))))
+
+def x_h1.target_ok(+p: String) -> Bool:
+  Bool.or(x_h1.target_is_star(p),
+    Bool.or(x_h1.target_is_origin(p),
+      Bool.or(x_h1.target_is_absolute(p),
+        x_h1.target_is_authority(p))))
+
+def x_h1.abs_path.pick(+h: Char, +t: String, +rec: String, is_cut: Bool) -> String:
+  match is_cut:
+    case True{}:
+      SCon{h, t}
+    case False{}:
+      rec
+
+def x_h1.abs_path.go(+s: String) -> String:
+  match s:
+    case SNil{}:
+      "/"
+    case SCon{+h, +t}:
+      x_h1.abs_path.pick(h, t, x_h1.abs_path.go(t),
+        Bool.or(Char.is_eq(h, '/'), Char.is_eq(h, '?')))
+
+def x_h1.abs_path(+s: String) -> String:
+  x_h1.abs_path.go(s)
+
+def x_h1.target_norm.absolute(+p: String, is_http: Bool) -> String:
+  match is_http:
+    case True{}:
+      x_h1.abs_path(HTTP.x_str_drop32(p, 7))
+    case False{}:
+      x_h1.abs_path(HTTP.x_str_drop32(p, 8))
+
+def x_h1.target_norm.go(+p: String, is_abs: Bool) -> String:
+  match is_abs:
+    case True{}:
+      x_h1.target_norm.absolute(p, String.starts_with(p, "http://"))
+    case False{}:
+      p
+
+def x_h1.target_norm(+p: String) -> String:
+  x_h1.target_norm.go(p, x_h1.target_is_absolute(p))
+
+# Versão: 1.0 e 1.1 passam, outro HTTP vira 505 (RFC 9112 2.5).
+# ---------------------------------------------------------------------
+
+def x_h1.version_ok(+v: String) -> Bool:
+  Bool.or(String.eq(v, "HTTP/1.0"), String.eq(v, "HTTP/1.1"))
+
+def x_h1.is_http_version(+v: String) -> Bool:
+  String.starts_with(v, "HTTP/")
+
 # Request line: exactly 3 tokens; validity folds version + target +
 # bad chars into one Bool carried as param (head_act discipline).
 # ---------------------------------------------------------------------
 
 def x_h1.req_valid(+m: String, +p: String, +v: String) -> Bool:
-  Bool.and(String.starts_with(v, "HTTP/1."),
-    Bool.and(String.starts_with(p, "/"),
-      Bool.and(Bool.not(x_h1.bad_char(m)), Bool.not(x_h1.bad_char(p)))))
+  Bool.and(x_h1.version_ok(String.trim(v)),
+    Bool.and(x_h1.method_ok(m),
+      Bool.and(x_h1.target_ok(p),
+        Bool.and(Bool.not(x_h1.bad_char(m)),
+          Bool.not(x_h1.bad_char(p))))))
 
 def x_h1.req_tok(parts: List<&2, String>) -> Result<&1, &1, U32 & String, String & String & String & Bool>:
   match parts:
@@ -438,6 +559,31 @@ def x_h1.req_tok(parts: List<&2, String>) -> Result<&1, &1, U32 & String, String
 # line for the same reason), so String.trim runs before the compare:
 # without it the flag is False for every peer and the Host rule never
 # fires.
+# Linha ruim sem versão HTTP vira 400, HTTP fora de 1.0 e 1.1 vira 505.
+# ---------------------------------------------------------------------
+
+def x_h1.req_head.bad_mp(+m: String, +p: String) -> Bool:
+  Bool.or(Bool.not(x_h1.method_ok(m)),
+    Bool.or(Bool.not(x_h1.target_ok(p)),
+      Bool.or(x_h1.bad_char(m), x_h1.bad_char(p))))
+
+def x_h1.req_head.ver_is_http(+v: String, is_http: Bool) -> Result<&1, &1, U32 & String, HTTP.H1Head>:
+  match is_http:
+    case True{}:
+      Fail{(505, "version not supported")}
+    case False{}:
+      Fail{(400, "bad request")}
+
+def x_h1.req_head.ver_bad(+m: String, +p: String, +v: String, bad: Bool) -> Result<&1, &1, U32 & String, HTTP.H1Head>:
+  match bad:
+    case True{}:
+      Fail{(400, "bad request")}
+    case False{}:
+      x_h1.req_head.ver_is_http(v, x_h1.is_http_version(v))
+
+def x_h1.req_head.ver(+m: String, +p: String, +v: String) -> Result<&1, &1, U32 & String, HTTP.H1Head>:
+  x_h1.req_head.ver_bad(m, p, v, x_h1.req_head.bad_mp(m, p))
+
 def x_h1.req_head(r: Result<&1, &1, U32 & String, String & String & String & Bool>) -> Result<&1, &1, U32 & String, HTTP.H1Head>:
   match r:
     case Fail{e}:
@@ -447,9 +593,9 @@ def x_h1.req_head(r: Result<&1, &1, U32 & String, String & String & String & Boo
         case (m, p, v, ok):
           match ok:
             case True{}:
-              Done{HTTP.H1Head{HTTP.ReqHead{m, p, Nil{}}, String.eq(String.trim(v), "HTTP/1.1")}}
+              Done{HTTP.H1Head{HTTP.ReqHead{m, x_h1.target_norm(p), Nil{}}, String.eq(String.trim(v), "HTTP/1.1")}}
             case False{}:
-              Fail{(400, "bad request")}
+              x_h1.req_head.ver(m, p, String.trim(v))
 
 def x_h1.req_join.hs(+m: String, +p: String, +is_11: Bool, hs: Result<&1, &1, U32 & String, List<&2, HTTP.Hdr>>) ->
   Result<&1, &1, U32 & String, HTTP.H1Head>:
@@ -610,10 +756,28 @@ def x_h1.cl_of.go(hs: List<&2, HTTP.Hdr>, +acc: U32) -> U32:
 def x_h1.cl_of(hs: List<&2, HTTP.Hdr>) -> U32:
   x_h1.cl_of.go(hs, 0)
 
+# O último coding do TE deve ser chunked (RFC 9112 6.1).
+# ---------------------------------------------------------------------
+
+def x_h1.te_last.go(+xs: List<&2, String>, +acc: String) -> String:
+  match xs:
+    case Nil{}:
+      acc
+    case +h <> t:
+      x_h1.te_last.go(t, h)
+
+def x_h1.te_last(+xs: List<&2, String>) -> String:
+  x_h1.te_last.go(xs, SNil{})
+
+def x_h1.te_cod_ok(+v: String) -> Bool:
+  +last = x_h1.te_last(String.split(String.to_lower(v), ','))
+  +t = String.trim(last)
+  Bool.or(String.eq(t, "chunked"), String.starts_with(t, "chunked;"))
+
 def x_h1.te_at(is_te: Bool, +v: String, acc: Bool) -> Bool:
   match is_te:
     case True{}:
-      Bool.or(acc, String.contains(String.to_lower(v), "chunked"))
+      Bool.and(acc, x_h1.te_cod_ok(v))
     case False{}:
       acc
 
@@ -623,9 +787,6 @@ def x_h1.te_go(hs: List<&2, HTTP.Hdr>, acc: Bool) -> Bool:
       acc
     case HTTP.Hdr{n, v} <> t:
       x_h1.te_go(t, x_h1.te_at(x_h1.eq_ci(n, "transfer-encoding"), v, acc))
-
-def x_h1.is_chunked(hs: List<&2, HTTP.Hdr>) -> Bool:
-  x_h1.te_go(hs, False{})
 
 # Request-head validation (RFC 9112 sections 3.2 and 6.3, TASK-042 phase 6)
 # ------------------------------------------------------------------------
@@ -704,6 +865,9 @@ def x_h1.te_any.go(+hs: List<&2, HTTP.Hdr>, acc: Bool) -> Bool:
 
 def x_h1.te_any(hs: List<&2, HTTP.Hdr>) -> Bool:
   x_h1.te_any.go(hs, False{})
+
+def x_h1.is_chunked(+hs: List<&2, HTTP.Hdr>) -> Bool:
+  Bool.and(x_h1.te_any(hs), x_h1.te_go(hs, True{}))
 
 def x_h1.te_bad(+hs: List<&2, HTTP.Hdr>) -> Bool:
   Bool.and(x_h1.te_any(hs), Bool.not(x_h1.is_chunked(hs)))

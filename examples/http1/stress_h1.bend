@@ -34,6 +34,23 @@ def port_of(xs: List<String>, +dflt: U32) -> U32:
     case Nil{}:
       dflt
 
+# Rota conhecida da RFC 9112 3.2: origem, absoluto já vira origem na lane.
+# Asterisco só vale para OPTIONS, autoridade só vale para CONNECT.
+
+def is_known.a(+m: String) -> Bool:
+  Bool.or(String.eq(m, "GET"),
+    Bool.or(String.eq(m, "HEAD"),
+      Bool.or(String.eq(m, "POST"),
+        Bool.or(String.eq(m, "PUT"), String.eq(m, "DELETE")))))
+
+def is_known.b(+m: String) -> Bool:
+  Bool.or(String.eq(m, "CONNECT"),
+    Bool.or(String.eq(m, "OPTIONS"),
+      Bool.or(String.eq(m, "TRACE"), String.eq(m, "PATCH"))))
+
+def is_known(+m: String) -> Bool:
+  Bool.or(is_known.a(m), is_known.b(m))
+
 def h_up() -> HTTP.Response:
   HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}
 
@@ -60,10 +77,58 @@ def h_go(echo: Bool, up: Bool, refuse: Bool, split: Bool, force: Bool, +body: Li
                     case False{}:
                       HTTP.Response{404, Nil{}, Nil{}}
 
+def h_method.is_head(+body: List<&2, U32>, is_head: Bool) -> HTTP.Response:
+  match is_head:
+    case True{}:
+      HTTP.Response{200, Nil{}, Nil{}}
+    case False{}:
+      h_go(True{}, False{}, False{}, False{}, False{}, body)
+
+def h_method(+method: String, +path: String, +body: List<&2, U32>) -> HTTP.Response:
+  h_method.is_head(body, String.eq(method, "HEAD"))
+
+def h_star(is_options: Bool) -> HTTP.Response:
+  match is_options:
+    case True{}:
+      HTTP.Response{200, Nil{}, Nil{}}
+    case False{}:
+      HTTP.Response{400, Nil{}, Nil{}}
+
+def h_known.after_echo(+method: String, +path: String, +body: List<&2, U32>, is_echo: Bool) -> HTTP.Response:
+  match is_echo:
+    case True{}:
+      h_method(method, path, body)
+    case False{}:
+      h_go(False{}, Bool.and(String.eq(method, "GET"), String.eq(path, "/up")), String.eq(path, "/refuse"), String.eq(path, "/split"), String.eq(path, "/force-close"), body)
+
+def h_known.after_connect(+method: String, +path: String, +body: List<&2, U32>, is_connect: Bool) -> HTTP.Response:
+  match is_connect:
+    case True{}:
+      HTTP.Response{200, Nil{}, Nil{}}
+    case False{}:
+      h_known.after_echo(method, path, body, String.eq(path, "/echo"))
+
+def h_known.after_star(+method: String, +path: String, +body: List<&2, U32>, is_star: Bool) -> HTTP.Response:
+  match is_star:
+    case True{}:
+      h_star(String.eq(method, "OPTIONS"))
+    case False{}:
+      h_known.after_connect(method, path, body, String.eq(method, "CONNECT"))
+
+def h_known(+method: String, +path: String, +body: List<&2, U32>) -> HTTP.Response:
+  h_known.after_star(method, path, body, String.eq(path, "*"))
+
+def h_after_known(+method: String, +path: String, +body: List<&2, U32>, known: Bool) -> HTTP.Response:
+  match known:
+    case True{}:
+      h_known(method, path, body)
+    case False{}:
+      HTTP.Response{501, Nil{}, Nil{}}
+
 def h(req: HTTP.Request) -> HTTP.Response:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      h_go(String.eq(path, "/echo"), Bool.and(String.eq(method, "GET"), String.eq(path, "/up")), String.eq(path, "/refuse"), String.eq(path, "/split"), String.eq(path, "/force-close"), body)
+      h_after_known(method, path, body, is_known(method))
 
 def k_sent(sent: Socket & Result<&1, &1, U32 & String, Unit>) -> IO(Unit):
   (s2, _r) = sent

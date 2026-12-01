@@ -131,7 +131,7 @@ function is_selected(id, sections) {
   if (sections.length === 0) {
     return true;
   }
-  return sections.some((want) => id === want || id.startsWith(want));
+  return sections.some((want) => id === want || id.startsWith(`${want}/`));
 }
 
 /**

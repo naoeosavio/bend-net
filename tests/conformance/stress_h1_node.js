@@ -42,6 +42,11 @@ function answer_empty(res, status) {
  * @returns {void}
  */
 function answer_echo(req, res) {
+  if (req.method === "HEAD") {
+    res.writeHead(200, { "content-length": "0" });
+    res.end();
+    return;
+  }
   const chunks = [];
   req.on("data", (chunk) => chunks.push(chunk));
   req.on("end", () => {
@@ -50,6 +55,39 @@ function answer_echo(req, res) {
     res.end(body);
   });
 }
+
+/**
+ * Gives the path of a request target.
+ *
+ * @param {string} url - The raw request target.
+ * @returns {string} - The origin-form path.
+ */
+function target_path(url) {
+  if (url === "*") {
+    return "*";
+  }
+  if (url.startsWith("http://") || url.startsWith("https://")) {
+    const cut = url.indexOf("://") + 3;
+    const slash = url.indexOf("/", cut);
+    if (slash === -1) {
+      return "/";
+    }
+    return url.slice(slash);
+  }
+  return url;
+}
+
+const KNOWN = new Set([
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "DELETE",
+  "CONNECT",
+  "OPTIONS",
+  "TRACE",
+  "PATCH",
+]);
 
 /**
  * Answers the split route: the route wants a 101 whose field value
@@ -98,16 +136,33 @@ function answer_upgrade(req, socket, head) {
 }
 
 const server = http.createServer((req, res) => {
-  if (req.url === PATH_ECHO) {
+  if (!KNOWN.has(req.method)) {
+    answer_empty(res, 501);
+    return;
+  }
+  const path = target_path(req.url ?? "/");
+  if (path === PATH_ECHO) {
     answer_echo(req, res);
-  } else if (req.url === PATH_FORCE_CLOSE) {
+  } else if (path === "*") {
+    if (req.method === "OPTIONS") {
+      answer_empty(res, 200);
+    } else {
+      answer_empty(res, 400);
+    }
+  } else if (req.method === "CONNECT") {
+    answer_empty(res, 200);
+  } else if (path === PATH_FORCE_CLOSE) {
     res.setHeader("Connection", "close");
     res.end("x");
-  } else if (req.url === PATH_REFUSE) {
+  } else if (path === PATH_REFUSE) {
     answer_empty(res, 200);
   } else {
     answer_empty(res, 404);
   }
+});
+
+server.on("connect", (req, socket) => {
+  socket.end("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
 });
 
 server.on("upgrade", answer_upgrade);
