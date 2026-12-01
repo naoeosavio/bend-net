@@ -202,6 +202,13 @@ export const SUITE = {
           want: "status 200 and close",
           run: CASES.close_list,
         },
+        {
+          desc: "Close wins over keep-alive in one list",
+          rfc: "9110 7.6.1",
+          req: "close ends the connection even next to keep-alive on 1.0.",
+          want: "status 200 and close",
+          run: CASES.close_wins_list,
+        },
       ],
     },
     {

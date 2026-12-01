@@ -58,7 +58,7 @@ Finished in 0.0193 seconds
 24 tests, 24 passed, 0 skipped, 0 failed
 ```
 
-## Os casos (26)
+## Os casos (27)
 
 1. HTTP Message: 1.1 Start-Line (request-line válida, status-line
    válida, HTTP/1.0 sem Host, fecho da conexão 1.0); 1.2 Headers (Host
@@ -69,8 +69,9 @@ Finished in 0.0193 seconds
    (TE+CL, coding sem chunked final); 2.3 Chunked Coding (extensão de
    chunk, octeto após o terminador).
 3. Connection Management: 3.1 persistência (reuso, `Connection:
-   close`, lista que ressuscita 1.0, lista que fecha); 3.2 pipeline;
-   3.3 upgrade (101, upgrade após recusa).
+   close`, lista que ressuscita 1.0, lista que fecha, `close` vence
+   `keep-alive` na mesma lista); 3.2 pipeline; 3.3 upgrade (101,
+   upgrade após recusa).
 4. Message Safety: 4.1 response splitting (500 sem vazar o campo).
 
 O id é `http1/<seção>/<número>`. Cada caso declara `rfc` (a seção da
@@ -79,7 +80,7 @@ esperado).
 
 ## Medida
 
-2026-11-30: 26 casos, 26 passam, 0 desvios, 0,02 s. O gate sai 0.
+2026-12-01: 27 casos, 27 passam, 0 desvios, 0,02 s. O gate sai 0. Respostas finais que fecham a conexão carregam `Connection: close` (RFC 9112 9.6).
 
 ## Desvios conhecidos
 
@@ -102,8 +103,9 @@ case         bend   node
 http1/1.2/2  PASS   FAIL
 http1/1.2/3  PASS   FAIL
 http1/2.1/5  PASS   FAIL
+http1/3.1/5  PASS   FAIL
 
-26 cases: bend 26 pass, node 23 pass, 3 differ
+27 cases: bend 27 pass, node 23 pass, 4 differ
 ```
 
 Leitura:
@@ -112,6 +114,10 @@ Leitura:
   9112 3.2 exige 400 nos dois casos. O Bend passa.
 - `2.1/5`: o teto de 16 KiB é política do Bend. O Node não tem teto e
   responde 200.
+- `3.1/5`: o Node mantém aberto um 1.0 com `close, keep-alive`
+  (o `keep-alive` vence lá). O Bend fecha: a lista de decisão da RFC
+  9112 9.3 testa `close` primeiro, então `close` vence em qualquer
+  posição da lista — a mesma regra dos cabeçalhos repetidos.
 - Uma diferença não é falha. Ela mostra a escolha de um servidor. Um
   caso que falha nos dois aponta para o prober ou para a regra.
 
@@ -122,7 +128,7 @@ mantém a pasta de trabalho com os dois relatórios XML e os logs.
 
 - `h1spec.js`: a CLI, o relatório de console e o relatório JUnit XML.
 - `h1spec_suite.js`: a árvore de grupos e o texto de cada regra.
-- `h1spec_cases.js`: os 24 corpos de caso e os leitores de head
+- `h1spec_cases.js`: os 27 corpos de caso e os leitores de head
   compartilhados.
 - `h1spec_wire.js`: o socket cru, a leitura de head e corpo, e os
   parsers de linha.

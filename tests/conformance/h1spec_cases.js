@@ -305,6 +305,11 @@ async function case_close_list(ctx) {
   return expect_refusal(ctx, head("GET", PATH_ECHO, fields), 200);
 }
 
+async function case_close_wins_list(ctx) {
+  const request = "GET /echo HTTP/1.0\r\nHost: x\r\nConnection: close, keep-alive\r\n\r\n";
+  return expect_refusal(ctx, request, 200);
+}
+
 async function case_pipelining(ctx) {
   const fields = [FIELD_HOST, `${FIELD_LENGTH}: 2`];
   const one = `${head("POST", PATH_ECHO, fields)}hi`;
@@ -416,6 +421,7 @@ export const CASES = {
   pipelining: case_pipelining,
   keep_alive_list: case_keep_alive_list,
   close_list: case_close_list,
+  close_wins_list: case_close_wins_list,
   upgrade: case_upgrade,
   upgrade_after_refusal: case_upgrade_after_refusal,
   response_splitting: case_response_splitting,

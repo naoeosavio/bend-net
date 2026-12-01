@@ -154,6 +154,17 @@ def x_h1.head_is_11(head: Result<&1, &1, U32 & String, HTTP.H1Head> & List<&2, U
 def x_h1.keep_open(head: Result<&1, &1, U32 & String, HTTP.H1Head> & List<&2, U32>, +hs: List<&2, HTTP.Hdr>) -> Bool:
   Bool.and(Bool.not(x_h1.conn_close(hs)), Bool.or(x_h1.head_is_11(head), x_h1.conn_keep(hs)))
 
+# A closing answer carries "Connection: close" (RFC 9112 9.6,
+# SHOULD). It rides in front: field order is insignificant, and a
+# handler-set Connection line can only extend the option list the
+# lane already parses as a list.
+def x_h1.close_hdr(keep: Bool, +hs: List<&2, HTTP.Hdr>) -> List<&2, HTTP.Hdr>:
+  match keep:
+    case True{}:
+      hs
+    case False{}:
+      HTTP.Hdr{"connection", "close"} <> hs
+
 # The render walk is the concat_th shape of the bench: each header's
 # bytes drain onto the reversed accumulator in one pass, and the
 # caller finishes with a single x_cat. Base's List.append here was
@@ -168,13 +179,16 @@ def x_h1.render_hs.skip(+n: String, +v: String, rev: List<&2, U32>, skip: Bool) 
       HTTP.x_rev_push(HTTP.x_str_bytes(n ++ ": " ++ v ++ "\r\n"), rev)
 
 # Upgrade renders keep `connection`/`upgrade` (the handshake's own headers):
-# forbidden() still drops the rest. Case-insensitive like the parse side.
-def x_h1.render_hs.keep(upgrade: Bool, +n: String) -> Bool:
+# forbidden() still drops the rest. A closing answer keeps a
+# `connection: close` line so the SHOULD of RFC 9112 9.6 reaches the
+# wire; any other connection value stays dropped. Case-insensitive
+# like the parse side.
+def x_h1.render_hs.keep(upgrade: Bool, +n: String, +v: String) -> Bool:
   match upgrade:
     case True{}:
       Bool.or(x_h1.eq_ci(n, "connection"), x_h1.eq_ci(n, "upgrade"))
     case False{}:
-      False{}
+      Bool.and(x_h1.eq_ci(n, "connection"), x_h1.opt_has(v, "close"))
 
 # The rev answer: the seed first, then each header, so one x_cat gives
 # the seed followed by the headers in order.
@@ -183,7 +197,7 @@ def x_h1.render_hs.go(hs: List<&2, HTTP.Hdr>, rev: List<&2, U32>, +upgrade: Bool
     case Nil{}:
       rev
     case HTTP.Hdr{+n, +v} <> t:
-      x_h1.render_hs.go(t, x_h1.render_hs.skip(n, v, rev, Bool.and(x_h1.forbidden(n), Bool.not(x_h1.render_hs.keep(upgrade, n)))), upgrade)
+      x_h1.render_hs.go(t, x_h1.render_hs.skip(n, v, rev, Bool.and(x_h1.forbidden(n), Bool.not(x_h1.render_hs.keep(upgrade, n, v)))), upgrade)
 
 # An upgrade handshake carries no body framing: with upgrade=True an empty
 # body renders no Content-Length at all (a 101 must not claim one); any
@@ -2265,7 +2279,7 @@ def server.stream.respond.go(~send: Socket -> List<&2, U32> -> IO(Socket & Resul
   match resp:
     case HTTP.Response{+status, +headers, +body}:
       do IO<Unit>:
-        sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(s, x_h1.show_resp(status, headers, body))
+        sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(s, x_h1.show_resp(status, x_h1.close_hdr(False{}, headers), body))
         server.stream.sent_close(~close, sent)
 
 def server.stream.respond(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +resp: HTTP.Response) -> IO(Unit):
@@ -2387,7 +2401,7 @@ def server.told_go(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, 
   match told:
     case True{}:
       do IO<Unit>:
-        sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(s, x_h1.show_resp(code, Nil{}, Nil{}))
+        sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(s, x_h1.show_resp(code, [HTTP.Hdr{"connection", "close"}], Nil{}))
         server.told_sent(~close, sent)
     case False{}:
       close(s)
@@ -2413,12 +2427,12 @@ def server.sent_keep(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & St
         case False{}:
           server.stop(s2, (0, "close"))
 
-def server.respond(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), sock: Socket, +resp: HTTP.Response, keep: Bool, +rest: List<&2, U32>) ->
+def server.respond(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), sock: Socket, +resp: HTTP.Response, +keep: Bool, +rest: List<&2, U32>) ->
   IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   match resp:
     case HTTP.Response{+status, +headers, +body}:
       do IO<Socket & Result<&1, &1, U32 & String, List<&2, U32>>>:
-        sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(sock, x_h1.show_resp(status, headers, body))
+        sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(sock, x_h1.show_resp(status, x_h1.close_hdr(keep, headers), body))
         server.sent_keep(~recv, ~send, ~close, sent, keep, rest)
 
 def server.answer(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: HTTP.Request -> HTTP.Response, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +req: HTTP.Request, keep: Bool, +rest: List<&2, U32>) ->
