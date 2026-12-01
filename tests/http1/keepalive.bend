@@ -7,8 +7,9 @@
 # closes. Two vectors run the real head parser first, because
 # x_h1.forbidden filters the RENDER side only: a peer's
 # "connection: close" must survive parse_hs into the Request headers or
-# the policy would be dead code. All 16 vectors score 1: v1-v10 pin
-# conn_close, v11-v16 pin x_h1.keep_open (version plus signal).
+# the policy would be dead code. All 20 vectors score 1: v1-v10 pin
+# conn_close, v11-v16 pin x_h1.keep_open (version plus signal), v17-v20
+# pin the app vote (resp_keep) and the close line on the wire.
 #
 # Phase 2 — the reuse proof, four scenarios. A) server.once_h1 accepts
 # ONE connection and the client sends three POSTs over that same TLS
@@ -145,6 +146,27 @@ def v15() -> U32:
 def v16() -> U32:
   keep_want(True{}, h1("connection", "x, close"), False{})
 
+# resp_want(keep, hs, want): 1 iff x_h1.resp_keep matches the verdict.
+# An explicit app "Connection: close" wins even when the lane persists.
+def resp_want(keep: Bool, +hs: List<&2, HTTP.Hdr>, want: Bool) -> U32:
+  b2u(bool_eq(HTTP1.x_h1.resp_keep(keep, hs), want))
+
+# app close on a kept-alive answer forces the lane shut.
+def v17() -> U32:
+  resp_want(True{}, h1("connection", "close"), False{})
+
+# a non-close app header changes nothing.
+def v18() -> U32:
+  resp_want(True{}, h1("connection", "keep-alive"), True{})
+
+# a lane close without app headers stays closed.
+def v19() -> U32:
+  resp_want(False{}, Nil{}, False{})
+
+# the wire carries "connection: close" exactly when the lane closes.
+def v20() -> U32:
+  b2u(Bool.and(String.contains(HTTP.x_bytes_str(HTTP1.x_h1.show_resp(200, HTTP1.x_h1.close_hdr(False{}, Nil{}), Nil{})), "connection: close"), Bool.not(String.contains(HTTP.x_bytes_str(HTTP1.x_h1.show_resp(200, HTTP1.x_h1.close_hdr(True{}, Nil{}), Nil{})), "connection:"))))
+
 # the parsed header list still carries "connection: close" -> close.
 def v9() -> U32:
   raw_want("GET / HTTP/1.1\r\nConnection: close\r\n\r\n", True{})
@@ -157,7 +179,8 @@ def vectors() -> U32:
   +a : U32 = (v1() + v2() + v3() + v4() + v5() : U32)
   +b : U32 = (v6() + v7() + v8() + v9() + v10() : U32)
   +c : U32 = (v11() + v12() + v13() + v14() + v15() + v16() : U32)
-  b2u(U32.is_eq((a + b + c : U32), 16))
+  +d : U32 = (v17() + v18() + v19() + v20() : U32)
+  b2u(U32.is_eq((a + b + c + d : U32), 20))
 
 # Phase 2: the batch over one connection.
 # ---------------------------------------------------------------------

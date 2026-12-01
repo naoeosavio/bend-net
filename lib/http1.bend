@@ -154,6 +154,23 @@ def x_h1.head_is_11(head: Result<&1, &1, U32 & String, HTTP.H1Head> & List<&2, U
 def x_h1.keep_open(head: Result<&1, &1, U32 & String, HTTP.H1Head> & List<&2, U32>, +hs: List<&2, HTTP.Hdr>) -> Bool:
   Bool.and(Bool.not(x_h1.conn_close(hs)), Bool.or(x_h1.head_is_11(head), x_h1.conn_keep(hs)))
 
+# The handler's vote: an explicit "Connection: close" on the answer
+# forces the lane shut, like the request option does. Whoever sends
+# close must close after it (RFC 9112 9.6), so the lane honors the app
+# instead of stripping it — the node:http lane does the same.
+def x_h1.resp_close.go(hs: List<&2, HTTP.Hdr>, acc: Bool) -> Bool:
+  match hs:
+    case Nil{}:
+      acc
+    case HTTP.Hdr{+n, +v} <> t:
+      x_h1.resp_close.go(t, Bool.or(acc, Bool.and(x_h1.eq_ci(n, "connection"), x_h1.opt_has(v, "close"))))
+
+def x_h1.resp_close(+hs: List<&2, HTTP.Hdr>) -> Bool:
+  x_h1.resp_close.go(hs, False{})
+
+def x_h1.resp_keep(keep: Bool, +hs: List<&2, HTTP.Hdr>) -> Bool:
+  Bool.and(keep, Bool.not(x_h1.resp_close(hs)))
+
 # A closing answer carries "Connection: close" (RFC 9112 9.6,
 # SHOULD). It rides in front: field order is insignificant, and a
 # handler-set Connection line can only extend the option list the
@@ -2431,13 +2448,13 @@ def server.sent_keep(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & St
         case False{}:
           server.stop(s2, (0, "close"))
 
-def server.respond(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), sock: Socket, +resp: HTTP.Response, +keep: Bool, +rest: List<&2, U32>) ->
-  IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
+def server.respond(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), sock: Socket, +resp: HTTP.Response, +keep: Bool, +rest: List<&2, U32>) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   match resp:
     case HTTP.Response{+status, +headers, +body}:
+      +fk : Bool = x_h1.resp_keep(keep, headers)
       do IO<Socket & Result<&1, &1, U32 & String, List<&2, U32>>>:
-        sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(sock, x_h1.show_resp(status, x_h1.close_hdr(keep, headers), body))
-        server.sent_keep(~recv, ~send, ~close, sent, keep, rest)
+        sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(sock, x_h1.show_resp(status, x_h1.close_hdr(fk, headers), body))
+        server.sent_keep(~recv, ~send, ~close, sent, fk, rest)
 
 def server.answer(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: HTTP.Request -> HTTP.Response, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +req: HTTP.Request, keep: Bool, +rest: List<&2, U32>) ->
   IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
