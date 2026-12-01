@@ -4,7 +4,7 @@
 #   1. fold_chunk ......... a valid chunked POST on the buffered fold:
 #                          the loop decodes, answers 200 with the body
 #                          echoed, then re-seeds the keep-alive.
-#   2. fold_chunk_413 ..... a chunked body over the 16384 cap: the fold
+#   2. fold_chunk_413 ..... a chunked body over the 2 MiB cap: the fold
 #                          answers 413 and closes.
 #   3. fold_bad_single .... a malformed chunked body: exactly ONE 400,
 #                          then EOF. The machine this loop replaces
@@ -95,8 +95,8 @@ def filler(n: U32) -> String:
   HTTP.x_bytes_str(filler.go(n, Nil{}))
 
 def req_over() -> String:
-  "POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4E20\r\n"
-    ++ filler(20000) ++ "\r\n0\r\n\r\n"
+  "POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n200001\r\n"
+    ++ filler(2097153) ++ "\r\n0\r\n\r\n"
 
 def req_bad() -> String:
   "POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\nzz\r\nAB"

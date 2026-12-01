@@ -98,7 +98,7 @@ grammar.
 
 The 101 handshake reuses the same triple, and adds two more templates.
 `~H: Request -> HTTP.Response` answers the handshake from the whole
-request (head plus folded body, 16384 cap, same grammar as the
+request (head plus folded body, 2 MiB cap, same grammar as the
 buffered lane); `~K: Socket -> List<&2,U32> -> IO(Unit)` owns the
 socket after a 101.
 

@@ -10,7 +10,7 @@
 #    resume from its own state across reads);
 # 3. a size line that is not hex -> a 400 answer on the wire, not a hang
 #    and not a silent drop;
-# 4. a body over the 16384 cap -> 413, the same cap and code the
+# 4. a body over the 2 MiB cap -> 413, the same cap and code the
 #    Content-Length path uses. The vector carries the terminator because a
 #    chunk is only reported once it is whole AND the lookahead has seen the
 #    next byte (that is what tells the machine which chunk is the last), and
@@ -168,8 +168,8 @@ def req_chunked(+close_it: Bool) -> String:
 def req_bad() -> String:
   "POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\nzz\r\nAB"
 
-# A body that decodes to more than the server's 16384 cap: 20000 bytes
-# (0x4E20) of 'A' in one chunk.
+# A body that decodes to more than the server's 2 MiB cap: 2097153
+# bytes (0x200001) of 'A' in one chunk.
 @unsafe
 def filler.go(+n: U32, +acc: List<&2, U32>) -> List<&2, U32>:
   match n:
@@ -182,7 +182,7 @@ def filler(n: U32) -> String:
   HTTP.x_bytes_str(filler.go(n, Nil{}))
 
 def req_over() -> String:
-  "POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4E20\r\n" ++ filler(20000) ++ "\r\n0\r\n\r\n"
+  "POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n200001\r\n" ++ filler(2097153) ++ "\r\n0\r\n\r\n"
 
 
 def listen_retry(port: U32, r: Result<&1, &1, U32 & String, Listener>, rest: IO(Listener & U32)) -> IO(Listener & U32):

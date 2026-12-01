@@ -67,7 +67,7 @@ Finished in 0.0193 seconds
    corpo); 1.2 Headers (Host ausente, repetido e vazio, espaço antes
    dos dois-pontos, teto de 16 KiB com 431).
 2. Message Framing: 2.1 Content-Length (eco, zero, CL repetido, CL
-   inválido, corpo incompleto, teto de 16 KiB com 413); 2.2
+   inválido, corpo incompleto, teto de 2 MiB com 413); 2.2
    Transfer-Encoding (TE+CL, coding sem chunked final, chunked não
    final); 2.3 Chunked Coding (extensão de chunk, octeto após o
    terminador, tamanho inválido).
@@ -120,7 +120,7 @@ Leitura:
   9112 3.2 exige 400 nos dois casos. O Bend passa.
 - `1.1/9` e `1.1/10`: o Node não volta 501 nem 505. O Bend volta 501
   para método desconhecido e 505 para versão sem suporte.
-- `2.1/6`: o teto de 16 KiB é política do Bend. O Node não tem teto e
+- `2.1/6`: o teto de 2 MiB é política do Bend. O Node não tem teto e
   responde 200.
 - `3.1/5`: o Node mantém aberto um 1.0 com `close, keep-alive`
   (o `keep-alive` vence lá). O Bend fecha: a lista de decisão da RFC

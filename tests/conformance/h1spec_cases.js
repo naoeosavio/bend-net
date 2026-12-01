@@ -15,9 +15,11 @@ const FIELD_UPGRADE = "Connection: Upgrade";
 const FIELD_WEBSOCKET = "Upgrade: websocket";
 const FIELD_CHUNKED = "Transfer-Encoding: chunked";
 const FIELD_LENGTH = "Content-Length";
-// The H1 lanes cap a head or a body at 16384 bytes. This count is past
-// the cap, so a head must answer 431 and a body must answer 413.
-const OVER_CAP_BYTES = 17000;
+// The H1 lanes cap a head at 16384 bytes and a body at 2 MiB. These
+// counts are past each cap, so a head must answer 431 and a body
+// must answer 413.
+const HEAD_OVER_CAP_BYTES = 17000;
+const BODY_OVER_CAP_BYTES = 2097153;
 // A status line is version, code, and reason phrase, then CRLF.
 const STATUS_LINE = /^HTTP\/1\.1 200 [^\r\n]*\r\n/;
 
@@ -176,7 +178,7 @@ async function case_field_space_before_colon(ctx) {
 }
 
 async function case_head_cap(ctx) {
-  const pad = `x-pad: ${"A".repeat(OVER_CAP_BYTES)}`;
+  const pad = `x-pad: ${"A".repeat(HEAD_OVER_CAP_BYTES)}`;
   const fields = [FIELD_HOST, pad];
   return expect_refusal(ctx, head("GET", PATH_ECHO, fields), 431);
 }
@@ -223,10 +225,26 @@ async function case_content_length_eof(ctx) {
 }
 
 async function case_body_cap(ctx) {
-  const fields = [FIELD_HOST, `${FIELD_LENGTH}: ${OVER_CAP_BYTES}`];
-  const body = "B".repeat(OVER_CAP_BYTES);
+  const fields = [FIELD_HOST, `${FIELD_LENGTH}: ${BODY_OVER_CAP_BYTES}`];
+  const body = "B".repeat(BODY_OVER_CAP_BYTES);
   const request = `${head("POST", PATH_ECHO, fields)}${body}`;
-  return expect_refusal(ctx, request, 413);
+  return with_socket(ctx, async (sock) => {
+    try {
+      await Wire.send(sock, request);
+    } catch (_error) {
+      // The server answered 413 from the head and closed the
+      // connection before the body finished writing.
+    }
+    const head = await Wire.read_head(sock, ctx.timeout_ms);
+    if (Wire.status_of(head) !== 413) {
+      return `status ${Wire.status_of(head)}`;
+    }
+    const tail = await Wire.read_to_eof(sock, null, ctx.timeout_ms);
+    if (!tail.closed) {
+      return "connection stayed open";
+    }
+    return null;
+  });
 }
 
 async function case_transfer_encoding_with_length(ctx) {

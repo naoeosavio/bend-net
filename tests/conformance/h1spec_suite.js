@@ -184,7 +184,7 @@ export const SUITE = {
           run: CASES.length_eof,
         },
         {
-          desc: "Content past 16 KiB",
+          desc: "Content past 2 MiB",
           rfc: "9110 15.5.14",
           req: "a server answers 413 to content past its limit.",
           want: "status 413 and close",
