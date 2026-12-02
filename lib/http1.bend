@@ -113,29 +113,21 @@ def x_h1.opt_has(+v: String, +want: String) -> Bool:
 # "connection: close" is one signal -- any item of the option list --
 # and HTTP/1.1 keeps the connection alive by default. The client codec
 # never renders the header (x_h1.forbidden skips it), so a peer that
-# sends it means it.
-def x_h1.conn_close.go(hs: List<&2, HTTP.Hdr>, acc: Bool) -> Bool:
+# sends it means it. One fold serves close, keep-alive and the
+# handler-vote check: only the wanted item differs.
+def x_h1.conn_has.go(hs: List<&2, HTTP.Hdr>, +want: String, acc: Bool) -> Bool:
   match hs:
     case Nil{}:
       acc
     case HTTP.Hdr{+n, +v} <> t:
-      x_h1.conn_close.go(t, Bool.or(acc, Bool.and(x_h1.eq_ci(n, "connection"), x_h1.opt_has(v, "close"))))
+      x_h1.conn_has.go(t, want, Bool.or(acc, Bool.and(x_h1.eq_ci(n, "connection"), x_h1.opt_has(v, want))))
 
-def x_h1.conn_close(hs: List<&2, HTTP.Hdr>) -> Bool:
-  x_h1.conn_close.go(hs, False{})
+def x_h1.conn_has(+hs: List<&2, HTTP.Hdr>, +want: String) -> Bool:
+  x_h1.conn_has.go(hs, want, False{})
 
-# The keep-alive peer signal: one "keep-alive" item in the option
-# list, the mirror of conn_close (same list granularity, not exact
-# value and not a substring).
-def x_h1.conn_keep.go(hs: List<&2, HTTP.Hdr>, acc: Bool) -> Bool:
-  match hs:
-    case Nil{}:
-      acc
-    case HTTP.Hdr{+n, +v} <> t:
-      x_h1.conn_keep.go(t, Bool.or(acc, Bool.and(x_h1.eq_ci(n, "connection"), x_h1.opt_has(v, "keep-alive"))))
-
-def x_h1.conn_keep(hs: List<&2, HTTP.Hdr>) -> Bool:
-  x_h1.conn_keep.go(hs, False{})
+# Compatível com os testes: mesmo predicado do conn_has.
+def x_h1.conn_close(+hs: List<&2, HTTP.Hdr>) -> Bool:
+  x_h1.conn_has(hs, "close")
 
 # The version of a parsed head: False on a refused head (the lane
 # closes there anyway, so the value never decides).
@@ -152,24 +144,14 @@ def x_h1.head_is_11(head: Result<&1, &1, U32 & String, HTTP.H1Head> & List<&2, U
 # request says close; 1.0 closes unless the request says keep-alive
 # (RFC 9112 9.3). A refused head never reaches this leaf.
 def x_h1.keep_open(head: Result<&1, &1, U32 & String, HTTP.H1Head> & List<&2, U32>, +hs: List<&2, HTTP.Hdr>) -> Bool:
-  Bool.and(Bool.not(x_h1.conn_close(hs)), Bool.or(x_h1.head_is_11(head), x_h1.conn_keep(hs)))
+  Bool.and(Bool.not(x_h1.conn_has(hs, "close")), Bool.or(x_h1.head_is_11(head), x_h1.conn_has(hs, "keep-alive")))
 
 # The handler's vote: an explicit "Connection: close" on the answer
 # forces the lane shut, like the request option does. Whoever sends
 # close must close after it (RFC 9112 9.6), so the lane honors the app
 # instead of stripping it — the node:http lane does the same.
-def x_h1.resp_close.go(hs: List<&2, HTTP.Hdr>, acc: Bool) -> Bool:
-  match hs:
-    case Nil{}:
-      acc
-    case HTTP.Hdr{+n, +v} <> t:
-      x_h1.resp_close.go(t, Bool.or(acc, Bool.and(x_h1.eq_ci(n, "connection"), x_h1.opt_has(v, "close"))))
-
-def x_h1.resp_close(+hs: List<&2, HTTP.Hdr>) -> Bool:
-  x_h1.resp_close.go(hs, False{})
-
 def x_h1.resp_keep(keep: Bool, +hs: List<&2, HTTP.Hdr>) -> Bool:
-  Bool.and(keep, Bool.not(x_h1.resp_close(hs)))
+  Bool.and(keep, Bool.not(x_h1.conn_has(hs, "close")))
 
 # A closing answer carries "Connection: close" (RFC 9112 9.6,
 # SHOULD). It rides in front: field order is insignificant, and a
@@ -659,8 +641,19 @@ def x_h1.res_lift(r: Result<&1, &1, U32 & String, U32 & Bool>) -> Result<&1, &1,
 def x_h1.is_blank(+l: String) -> Bool:
   Bool.or(String.is_empty(l), String.eq(l, "\r"))
 
-def x_h1.hdr_val(+line: String, +nlen: Nat) -> String:
-  String.trim(String.drop(line, (nlen + 1n : Nat)))
+# Acha o primeiro ':' de uma passada tail. Devolve (achou, índice).
+# ---------------------------------------------------------------------
+
+def x_h1.field_scan.go(+s: String, +pos: U32, +found: Bool, hit: U32) -> Bool & U32:
+  match s:
+    case SNil{}:
+      (found, hit)
+    case SCon{+h, +t}:
+      +is_col = Char.is_eq(h, ':')
+      x_h1.field_scan.go(t, (pos + 1 : U32), Bool.or(found, is_col), Bool.pick(U32, Bool.and(is_col, Bool.not(found)), pos, hit))
+
+def x_h1.field_scan(+s: String) -> Bool & U32:
+  x_h1.field_scan.go(s, 0, False{}, 0)
 
 # parse_hs as a tail fold with a combiner (TASK-081 Phase 4.5, the
 # fdel_go shape): the recursion used to ride the parse_hdr argument,
@@ -676,33 +669,32 @@ def x_h1.hdr_val(+line: String, +nlen: Nat) -> String:
 # The line is already trimmed, so a name that differs from its trim
 # carried a space before the colon (or inside it): that is a 400, not
 # a junk header no lookup ever matches.
-def x_h1.parse_hs.field(+n: String, clean: Bool, vs: List<&2, String>, +l1: String, rev: List<&2, HTTP.Hdr>) -> U32 & List<&2, HTTP.Hdr>:
+def x_h1.parse_hs.named(+n: String, clean: Bool, +l1: String, +idx: U32, rev: List<&2, HTTP.Hdr>) -> U32 & List<&2, HTTP.Hdr>:
   match clean:
     case True{}:
-      match vs:
-        case Nil{}:
-          (2, rev)
-        case +v <> vvs:
-          (0, HTTP.Hdr{n, x_h1.hdr_val(l1, String.length(n))} <> rev)
+      (0, HTTP.Hdr{n, String.trim(HTTP.x_str_drop32(l1, (idx + 1 : U32)))} <> rev)
     case False{}:
       (2, rev)
 
-def x_h1.parse_hs.line(blank: Bool, parts: List<&2, String>, +l1: String, rev: List<&2, HTTP.Hdr>) -> U32 & List<&2, HTTP.Hdr>:
+def x_h1.parse_hs.scanned(blank: Bool, +l1: String, rev: List<&2, HTTP.Hdr>, found_idx: Bool & U32) -> U32 & List<&2, HTTP.Hdr>:
   match blank:
     case True{}:
       (1, rev)
     case False{}:
-      match parts:
-        case Nil{}:
-          (2, rev)
-        case +n <> vs:
-          x_h1.parse_hs.field(n, String.eq(n, String.trim(n)), vs, l1, rev)
+      match found_idx:
+        case (found, +idx):
+          match found:
+            case False{}:
+              (2, rev)
+            case True{}:
+              +n = String.take(l1, U32.to_nat(idx))
+              x_h1.parse_hs.named(n, String.eq(n, String.trim(n)), l1, idx, rev)
 
 def x_h1.parse_hs.comb(ph: U32, +h: String, rev: List<&2, HTTP.Hdr>) -> U32 & List<&2, HTTP.Hdr>:
   match ph:
     case 0:
       +l1 = String.trim(x_h1.strip_cr(h))
-      x_h1.parse_hs.line(x_h1.is_blank(h), String.split(l1, ':'), l1, rev)
+      x_h1.parse_hs.scanned(x_h1.is_blank(h), l1, rev, x_h1.field_scan(l1))
     case _:
       (ph, rev)
 
@@ -872,6 +864,83 @@ def x_h1.is_chunked(+hs: List<&2, HTTP.Hdr>) -> Bool:
 def x_h1.te_bad(+hs: List<&2, HTTP.Hdr>) -> Bool:
   Bool.and(x_h1.te_any(hs), Bool.not(x_h1.is_chunked(hs)))
 
+# Compara nome de campo sem alocar: dobra a caixa char a char, sem
+# to_lower na string inteira. O want é sempre minúsculo.
+# ---------------------------------------------------------------------
+
+def x_h1.low_code.is_up(+code: U32, up: Bool) -> U32:
+  match up:
+    case True{}:
+      (code + 32 : U32)
+    case False{}:
+      code
+
+def x_h1.low_code(+code: U32) -> U32:
+  x_h1.low_code.is_up(code, Bool.and(U32.is_ge(code, 65), U32.is_le(code, 90)))
+
+def x_h1.name_is.go(+s: String, +w: String, acc: Bool) -> Bool:
+  match s w:
+    case SNil{} SNil{}:
+      acc
+    case SCon{+h1, +t1} SCon{+h2, +t2}:
+      x_h1.name_is.go(t1, t2, Bool.and(acc, U32.is_eq(x_h1.low_code(Char.to_u32(h1)), Char.to_u32(h2))))
+    case _ _:
+      False{}
+
+def x_h1.name_is(+s: String, +w: String) -> Bool:
+  x_h1.name_is.go(s, w, True{})
+
+# Só valida o valor quando o nome é o da regra: o match não
+# avalia o braço que não casa, então headers comuns não pagam
+# o walk do valor.
+# ---------------------------------------------------------------------
+
+def x_h1.fold_cl_bad_hit(is_cl: Bool, +v: String) -> Bool:
+  match is_cl:
+    case True{}:
+      Bool.or(String.is_empty(v), Bool.not(HTTP.all_digits(v)))
+    case False{}:
+      False{}
+
+def x_h1.fold_te_ok_hit(is_te: Bool, +v: String, te_ok: Bool) -> Bool:
+  match is_te:
+    case True{}:
+      Bool.and(te_ok, x_h1.te_cod_ok(v))
+    case False{}:
+      te_ok
+
+def x_h1.fold_cl_val(+v: String, +old: U32, is_cl: Bool) -> U32:
+  match is_cl:
+    case True{}:
+      Maybe.default(&2, U32, U32.read(v), 0)
+    case False{}:
+      old
+
+# Uma passada nos campos: CL ruim?, quantos CL, tem TE, todo TE
+# termina em chunked?, quantos Host, Host vazio?, valor do último
+# CL. O head_err_go decide com a mesma precedência de antes.
+# ---------------------------------------------------------------------
+
+def x_h1.head_fold.go(+hs: List<&2, HTTP.Hdr>, cl_bad: Bool, cl_n: U32, te_any: Bool, te_ok: Bool, host_n: U32, host_empty: Bool, cl_val: U32) -> Bool & U32 & Bool & Bool & U32 & Bool & U32:
+  match hs:
+    case Nil{}:
+      (cl_bad, (cl_n, (te_any, (te_ok, (host_n, (host_empty, cl_val))))))
+    case HTTP.Hdr{+n, +v} <> t:
+      +is_cl = x_h1.name_is(n, "content-length")
+      +is_te = x_h1.name_is(n, "transfer-encoding")
+      +is_host = x_h1.name_is(n, "host")
+      x_h1.head_fold.go(t,
+        Bool.or(cl_bad, x_h1.fold_cl_bad_hit(is_cl, v)),
+        x_h1.count_if(is_cl, cl_n),
+        Bool.or(te_any, is_te),
+        x_h1.fold_te_ok_hit(is_te, v, te_ok),
+        x_h1.count_if(is_host, host_n),
+        Bool.or(host_empty, Bool.and(is_host, String.is_empty(v))),
+        x_h1.fold_cl_val(v, cl_val, is_cl))
+
+def x_h1.head_fold(+hs: List<&2, HTTP.Hdr>) -> Bool & U32 & Bool & Bool & U32 & Bool & U32:
+  x_h1.head_fold.go(hs, False{}, 0, False{}, True{}, 0, False{}, 0)
+
 # The head validation code: 400 for a head the server must not serve
 # (RFC 9112 sections 3.2/6.3), 0 when it is clean. The first rule that fires
 # wins, so a request with two problems reports the framing one. The bools
@@ -895,8 +964,56 @@ def server.head_err_go(cl_bad: Bool, cl_dup: Bool, te_bad: Bool, te_cl: Bool, h_
     case _ _ _ _ _ _ _ _:
       0
 
+def x_h1.head_fold.use(f: Bool & U32 & Bool & Bool & U32 & Bool & U32, is_11: Bool) -> U32:
+  match f:
+    case (cb, r1):
+      match r1:
+        case (+cn, r2):
+          match r2:
+            case (+ta, r3):
+              match r3:
+                case (to, r4):
+                  match r4:
+                    case (+hn, r5):
+                      match r5:
+                        case (he, cv):
+                          server.head_err_go(cb, U32.is_gt(cn, 1), Bool.and(ta, Bool.not(to)), Bool.and(ta, U32.is_gt(cn, 0)), U32.is_gt(hn, 1), U32.is_eq(hn, 0), he, is_11)
+
+# Código, chunked e length juntos, de uma passada só. As fases
+# que precisam dos três chamam este run em vez de andarem a
+# lista três vezes.
+def x_h1.fold_cl(f: Bool & U32 & Bool & Bool & U32 & Bool & U32) -> U32:
+  match f:
+    case (_a, r1):
+      match r1:
+        case (_b, r2):
+          match r2:
+            case (_c, r3):
+              match r3:
+                case (_d, r4):
+                  match r4:
+                    case (_e, r5):
+                      match r5:
+                        case (_f, cv):
+                          cv
+
+def x_h1.fold_chunked(f: Bool & U32 & Bool & Bool & U32 & Bool & U32) -> Bool:
+  match f:
+    case (_a, r1):
+      match r1:
+        case (_b, r2):
+          match r2:
+            case (ta, r3):
+              match r3:
+                case (to, r4):
+                  match r4:
+                    case (_c, r5):
+                      match r5:
+                        case (_d, _e):
+                          Bool.and(ta, to)
+
 def server.head_err(+hs: List<&2, HTTP.Hdr>, is_11: Bool) -> U32:
-  server.head_err_go(x_h1.cl_bad(hs), U32.is_gt(x_h1.cl_count(hs), 1), x_h1.te_bad(hs), Bool.and(x_h1.te_any(hs), U32.is_gt(x_h1.cl_count(hs), 0)), U32.is_gt(x_h1.host_count(hs), 1), U32.is_eq(x_h1.host_count(hs), 0), x_h1.host_empty(hs), is_11)
+  x_h1.head_fold.use(x_h1.head_fold(hs), is_11)
 
 # A terminal code the peer must see before the connection ends: 400..599 is
 # a status this server renders, 0 ("close") and the 6xx transport codes
@@ -1011,7 +1128,7 @@ def x_h1.no_body(+method: String, +status: U32) -> Bool:
 # own the rules, so the lanes stop threading three params for one
 # decision; the single-pass fold is future work if ever measured.
 def x_h1.frame_of(+hs: List<&2, HTTP.Hdr>, +method: String, +status: U32) -> HTTP.BodyFrame:
-  HTTP.BodyFrame{x_h1.cl_of(hs), x_h1.is_chunked(hs), x_h1.no_body(method, status)}
+  HTTP.BodyFrame{x_h1.fold_cl(x_h1.head_fold(hs)), x_h1.fold_chunked(x_h1.head_fold(hs)), x_h1.no_body(method, status)}
 
 # Chunked (RFC 9112 section 7.1.1): one grammar, one machine.
 # ----------------------------------------------------------
@@ -1426,7 +1543,7 @@ def client.body_go(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & Stri
         case True{}:
           client.chunk(~recv, ~send, ~close, 0, x_h1.chunk_step(x_h1.chunk_init(), rest), fuel, Nil{}, rest, code, hs, (sock, Done{Nil{}}))
         case False{}:
-          +clc = x_h1.cl_of(hs)
+          +clc = x_h1.fold_cl(x_h1.head_fold(hs))
           +need0 = U32.sub(clc, HTTP.x_len_upto(clc, rest))
           client.bd(~recv, ~send, ~close, 0, (sock, Done{Nil{}}), fuel, need0, code, hs, HTTP.x_cat(rest), clc)
 
@@ -1451,7 +1568,7 @@ def client.hd(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, L
     case Fail{e}:
       IO.pure(Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>>, (sock, Fail{e}))
     case Done{+hs}:
-      client.hd2(~recv, ~send, ~close, sock, rest, fuel, code, hs, nbody, x_h1.is_chunked(hs), upg)
+      client.hd2(~recv, ~send, ~close, sock, rest, fuel, code, hs, nbody, x_h1.fold_chunked(x_h1.head_fold(hs)), upg)
 
 def client.coded(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), sock: Socket, +method: String, +rest: List<&2, U32>, fuel: Nat, coderes: Result<&1, &1, U32 & String, U32>, hsres: Result<&1, &1, U32 & String, List<&2, HTTP.Hdr>>, upg: Bool) -> IO(Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>>):
   match coderes:
@@ -1645,22 +1762,50 @@ def frame.nbody(+fr: HTTP.BodyFrame) -> Bool:
 # not ask for more (a keep-alive peer blocks that recv forever,
 # TASK-082 found it on a 500 with Content-Length: 0). Only a starved
 # unfinished cut asks for more.
-def frame.cl_go(+pending: List<&2, U32>, +cl: U32, +seen: U32, +chunk: List<&2, U32>, fin: Bool, empty: Bool) -> HTTP.UnitOut:
+# Um passe: corta até need bytes do pending, conta e devolve o
+# resto. Substitui take32 + len + drop (4 passes) por walk + cat.
+# ---------------------------------------------------------------------
+
+def x_h1.take_rest.nat(+xs: List<&2, U32>, +n: Nat, rev: List<&2, U32>, +got: U32) -> List<&2, U32> & List<&2, U32> & U32:
+  match xs n:
+    case Nil{} _:
+      (rev, Nil{}, got)
+    case rem 0n:
+      (rev, rem, got)
+    case h <> t 1n+p:
+      x_h1.take_rest.nat(t, p, h <> rev, (got + 1 : U32))
+
+def x_h1.take_rest.go(+xs: List<&2, U32>, +need: U32, rev: List<&2, U32>, +got: U32) -> List<&2, U32> & List<&2, U32> & U32:
+  x_h1.take_rest.nat(xs, U32.to_nat(need), rev, got)
+
+def x_h1.take_rest(+xs: List<&2, U32>, +need: U32) -> List<&2, U32> & List<&2, U32> & U32:
+  x_h1.take_rest.go(xs, need, Nil{}, 0)
+
+def frame.cl_fin.go(+chunk: List<&2, U32>, +rest: List<&2, U32>, +got: U32, +cl: U32, +seen: U32, fin: Bool, empty: Bool) -> HTTP.UnitOut:
   match fin:
     case True{}:
-      HTTP.Got{chunk, True{}, HTTP.x_drop32(HTTP.x_len32(chunk), pending)}
+      HTTP.Got{chunk, True{}, rest}
     case False{}:
       match empty:
         case True{}:
-          HTTP.NeedMore{(cl - seen : U32), pending}
+          HTTP.NeedMore{(cl - seen : U32), rest}
         case False{}:
-          HTTP.Got{chunk, False{}, HTTP.x_drop32(HTTP.x_len32(chunk), pending)}
+          HTTP.Got{chunk, False{}, rest}
+
+def frame.cl_fin(+chunk: List<&2, U32>, +rest: List<&2, U32>, +got: U32, +cl: U32, +seen: U32) -> HTTP.UnitOut:
+  frame.cl_fin.go(chunk, rest, got, cl, seen, U32.is_eq((seen + got : U32), cl), U32.is_eq(got, 0))
+
+def frame.cl_cut(+cl: U32, +seen: U32, cut: List<&2, U32> & List<&2, U32> & U32) -> HTTP.UnitOut:
+  match cut:
+    case (rev, r2):
+      match r2:
+        case (rest, got):
+          frame.cl_fin(HTTP.x_cat(rev), rest, got, cl, seen)
 
 def frame.cl_next(+pending: List<&2, U32>, +cl: U32, +seen: U32, ok: Bool) -> HTTP.UnitOut:
   match ok:
     case True{}:
-      +chunk = HTTP.x_take32((cl - seen : U32), pending)
-      frame.cl_go(pending, cl, seen, chunk, U32.is_eq((seen + HTTP.x_len32(chunk) : U32), cl), List.is_empty(&2, U32, chunk))
+      frame.cl_cut(cl, seen, x_h1.take_rest(pending, (cl - seen : U32)))
     case False{}:
       HTTP.Bad{400, "eof"}
 
@@ -2554,9 +2699,6 @@ def server.stream.parsed(+acc: List<&2, U32>) -> Result<&1, &1, U32 & String, HT
 # decision lives in loop.server's phase 8, fed by this ladder.
 # ---------------------------------------------------------------------
 
-def server.needs_body(+m: String) -> Bool:
-  Bool.not(Bool.or(String.eq(m, "GET"), String.eq(m, "HEAD")))
-
 def server.sock_of(got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>) -> Socket:
   (s, r) = got
   s
@@ -2606,9 +2748,6 @@ def server.told(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32
   (+code, msg) = e
   server.told_go(~send, ~close, s, code, server.is_status(code))
 
-def server.cap_told(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), s: Socket) -> IO(Unit):
-  server.told(~send, ~close, s, (x_h1.head_cap(), "head too large"))
-
 def server.sent_keep(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), sent: Socket & Result<&1, &1, U32 & String, Unit>, keep: Bool, +rest: List<&2, U32>) ->
   IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   (s2, r2) = sent
@@ -2635,10 +2774,6 @@ def server.answer(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & Strin
   IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   (s, r) = got
   server.respond(~recv, ~send, ~close, s, server.safe_resp(H(req)), keep, rest)
-
-def server.recv(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
-  (s0, r0) = got
-  recv(s0, 16384)
 
 # The four loops (TASK-081 Phase 1, TASK-085 collects): the server lane
 # rides loop.server for stream events and loop.collect for one whole
@@ -2754,10 +2889,11 @@ def loop.collect(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String
                 case HTTP.H1Head{head2, is_11}:
                   match head2:
                     case HTTP.ReqHead{+m, +p, +hs}:
-                      +code = server.head_err(hs, is_11)
+                      +fr = x_h1.head_fold(hs)
+                      +code = x_h1.head_fold.use(fr, is_11)
                       +nb = Bool.or(String.eq(m, "GET"), String.eq(m, "HEAD"))
-                      +ch2 = x_h1.is_chunked(hs)
-                      +cl2 = x_h1.cl_of(hs)
+                      +ch2 = x_h1.fold_chunked(fr)
+                      +cl2 = x_h1.fold_cl(fr)
                       loop.collect(~recv, ~send, ~close, ~B, server.stream.err_phase(code), got, Nil{}, fuel, False{}, nb, ch2, cl2, p3, 0, x_h1.chunk_init(), (Bool.pick(U32, U32.is_eq(code, 0), server.collect.head_go(nb, ch2, cl2), code), Nil{}, HTTP.Response{0, Nil{}, Nil{}}), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, Nil{}, m, p, hs)
     case 4:
       match ans:
@@ -2902,10 +3038,11 @@ def loop.server(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String,
                 case HTTP.H1Head{head2, is_11}:
                   match head2:
                     case HTTP.ReqHead{+m, +p, +hs}:
-                      +code = server.head_err(hs, is_11)
+                      +fr = x_h1.head_fold(hs)
+                      +code = x_h1.head_fold.use(fr, is_11)
                       +nb = Bool.or(String.eq(m, "GET"), String.eq(m, "HEAD"))
-                      +ch2 = x_h1.is_chunked(hs)
-                      +cl2 = x_h1.cl_of(hs)
+                      +ch2 = x_h1.fold_chunked(fr)
+                      +cl2 = x_h1.fold_cl(fr)
                       loop.server(~recv, ~send, ~close, ~H, server.stream.err_phase(code), got, Nil{}, fuel, False{}, nb, ch2, cl2, p3, 0, x_h1.chunk_init(), server.stream.head_ans(~H, code, m, p, hs, nb), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, Nil{}, m, p, hs)
     case 4:
       match ans:
@@ -3158,10 +3295,11 @@ def loop.open(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, L
                 case HTTP.H1Head{head2, is_11}:
                   match head2:
                     case HTTP.ReqHead{+m, +p, +hs}:
-                      +code = server.head_err(hs, is_11)
+                      +fr = x_h1.head_fold(hs)
+                      +code = x_h1.head_fold.use(fr, is_11)
                       +nb = Bool.or(String.eq(m, "GET"), String.eq(m, "HEAD"))
-                      +ch2 = x_h1.is_chunked(hs)
-                      +cl2 = x_h1.cl_of(hs)
+                      +ch2 = x_h1.fold_chunked(fr)
+                      +cl2 = x_h1.fold_cl(fr)
                       loop.open(~recv, ~send, ~close, ~H, ~K, server.stream.err_phase(code), got, Nil{}, fuel, False{}, nb, ch2, cl2, p3, 0, x_h1.chunk_init(), (Bool.pick(U32, U32.is_eq(code, 0), server.collect.head_go(nb, ch2, cl2), code), Nil{}, HTTP.Response{0, Nil{}, Nil{}}), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, Nil{}, m, p, hs)
     case 4:
       match ans:
