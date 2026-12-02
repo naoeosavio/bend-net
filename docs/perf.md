@@ -78,3 +78,34 @@ Em 2026-11-11, task-079 leu o cabeçalho de 9 octetos em um `match` e o
 `recv` do `http2_perf` deu 169 ms e 179 ms por MiB. O `send` deu 265 ms
 e 266 ms. Numa terceira passagem, o `recv` deu 195 ms e o `send` deu
 244 ms. Todos ficam abaixo do teto de 338 ms e de 346 ms.
+
+## O pente fino do H1 (2026-12-02)
+
+Data: 2026-12-02. Box: AMD Ryzen 7 5800H, 8 núcleos, Linux. Compilador:
+`bend` 2.0.40. O artefato é `.scratch/h1bench.bend`, um bench local. Ele
+não entra no portão. Cada linha é a média de uma execução com o relógio
+em volta da folha pura; a soma de controle roda dentro do laço.
+
+| Linha | Antes | Depois | Ganho |
+|---|---|---|---|
+| `eq_ci`, 200k compares | 1861 ms | 943 ms | 2,0x |
+| `parse_hs`, 20k heads de 11 campos | 5867 ms | 4350 ms | 1,35x |
+| `head_fold`, 100k heads | 5239 ms | 3956 ms | 1,32x |
+| `status_of`, 20k respostas | 2633 ms | 1991 ms | 1,32x |
+| `render_req`, corpo de 2 MiB | 3742 ms | 1033 ms | 3,6x |
+| `show_resp`, corpo de 2 MiB | 3024 ms | 1079 ms | 2,8x |
+| `chunk_step`, chunk de 16 KiB | 620 ms | 537 ms | 1,15x |
+
+O pico de RSS do bench caiu de 4,49 GB para 2,84 GB (-37%). O `test.bend`
+roda com 25 linhas, exit 0, 36,6 s e pico de 1,9 GB.
+
+A regra que o render segue agora: `x_cat(x_rev_push(body, E))` é igual a
+`x_cat.go(E, body)`. A segunda forma anda o prefixo `E` uma vez e usa o
+corpo como a cauda partilhada. O corpo não é copiado. Só o comprimento
+continua a ser um walk, porque o `Content-Length` vem antes do corpo.
+
+O `client.head` faz o parse estrito do head só quando o status é 1xx. O
+caminho comum lê a linha de status com `status_of` e deixa o parse
+completo para a fase 4. O `loop.client` conta cada chunk uma vez. O estado
+0 do `chunk_step` re-despacha os 21 dígitos hex para o estado 7; a mesma
+gramática, menos 42 linhas.

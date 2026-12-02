@@ -49,11 +49,56 @@ import ./tls.bend as TLS
 # Connection header is ever emitted, so the one-shot bytes are unchanged.
 # ---------------------------------------------------------------------
 
-def x_h1.eq_ci(a: String, b: String) -> Bool:
-  String.eq(String.to_lower(a), String.to_lower(b))
+# ASCII case fold, no allocation. HTTP field names and connection
+# options are tokens, so a char-by-char fold is enough; the old body
+# allocated two lowercased copies on every compare.
+def x_h1.low_code.is_up(+code: U32, up: Bool) -> U32:
+  match up:
+    case True{}:
+      (code + 32 : U32)
+    case False{}:
+      code
+
+def x_h1.low_code(+code: U32) -> U32:
+  x_h1.low_code.is_up(code, Bool.and(U32.is_ge(code, 65), U32.is_le(code, 90)))
+
+def x_h1.eq_ci.go(+a: String, +b: String, acc: Bool) -> Bool:
+  match a b:
+    case SNil{} SNil{}:
+      acc
+    case SCon{+h1, +t1} SCon{+h2, +t2}:
+      x_h1.eq_ci.go(t1, t2, Bool.and(acc, U32.is_eq(x_h1.low_code(Char.to_u32(h1)), x_h1.low_code(Char.to_u32(h2)))))
+    case _ _:
+      False{}
+
+def x_h1.eq_ci(+a: String, +b: String) -> Bool:
+  x_h1.eq_ci.go(a, b, True{})
+
+# The literal form: want is always a lowercase constant, so only the
+# peer side folds. An OR-with-32 fold would be wrong here: it maps CR
+# onto '-', so "Content\r-Length" would match the CL rule.
+def x_h1.name_is.go(+s: String, +w: String, acc: Bool) -> Bool:
+  match s w:
+    case SNil{} SNil{}:
+      acc
+    case SCon{+h1, +t1} SCon{+h2, +t2}:
+      x_h1.name_is.go(t1, t2, Bool.and(acc, U32.is_eq(x_h1.low_code(Char.to_u32(h1)), Char.to_u32(h2))))
+    case _ _:
+      False{}
+
+def x_h1.name_is(+s: String, +w: String) -> Bool:
+  x_h1.name_is.go(s, w, True{})
+
+def x_h1.bad_char.go(s: String, bad: Bool) -> Bool:
+  match s:
+    case SNil{}:
+      bad
+    case SCon{+h, +t}:
+      +c = Char.to_u32(h)
+      x_h1.bad_char.go(t, Bool.or(bad, Bool.or(U32.is_eq(c, 13), Bool.or(U32.is_eq(c, 10), U32.is_eq(c, 0)))))
 
 def x_h1.bad_char(+s: String) -> Bool:
-  Bool.or(HTTP.has_crlf(s), HTTP.has_nul(s))
+  x_h1.bad_char.go(s, False{})
 
 # Render safety of a header FIELD (TASK-030): render_hs.go writes
 # "name: value\r\n" verbatim, so a CR/LF/NUL inside either half ends the
@@ -115,12 +160,22 @@ def x_h1.opt_has(+v: String, +want: String) -> Bool:
 # never renders the header (x_h1.forbidden skips it), so a peer that
 # sends it means it. One fold serves close, keep-alive and the
 # handler-vote check: only the wanted item differs.
+# Strict arguments: opt_has split and trimmed every header value
+# before the name was known. The gate keeps that work for the one
+# field the rule reads.
+def x_h1.conn_has.hit(is_conn: Bool, +v: String, +want: String, acc: Bool) -> Bool:
+  match is_conn:
+    case True{}:
+      Bool.or(acc, x_h1.opt_has(v, want))
+    case False{}:
+      acc
+
 def x_h1.conn_has.go(hs: List<&2, HTTP.Hdr>, +want: String, acc: Bool) -> Bool:
   match hs:
     case Nil{}:
       acc
     case HTTP.Hdr{+n, +v} <> t:
-      x_h1.conn_has.go(t, want, Bool.or(acc, Bool.and(x_h1.eq_ci(n, "connection"), x_h1.opt_has(v, want))))
+      x_h1.conn_has.go(t, want, x_h1.conn_has.hit(x_h1.eq_ci(n, "connection"), v, want, acc))
 
 def x_h1.conn_has(+hs: List<&2, HTTP.Hdr>, +want: String) -> Bool:
   x_h1.conn_has.go(hs, want, False{})
@@ -182,12 +237,22 @@ def x_h1.render_hs.skip(+n: String, +v: String, rev: List<&2, U32>, skip: Bool) 
 # `connection: close` line so the SHOULD of RFC 9112 9.6 reaches the
 # wire; any other connection value stays dropped. Case-insensitive
 # like the parse side.
-def x_h1.render_hs.keep(upgrade: Bool, +n: String, +v: String) -> Bool:
+def x_h1.render_hs.close(is_conn: Bool, +v: String) -> Bool:
+  match is_conn:
+    case True{}:
+      x_h1.opt_has(v, "close")
+    case False{}:
+      False{}
+
+def x_h1.render_hs.keep.hit(is_conn: Bool, upgrade: Bool, +n: String, +v: String) -> Bool:
   match upgrade:
     case True{}:
-      Bool.or(x_h1.eq_ci(n, "connection"), x_h1.eq_ci(n, "upgrade"))
+      Bool.or(is_conn, x_h1.eq_ci(n, "upgrade"))
     case False{}:
-      Bool.and(x_h1.eq_ci(n, "connection"), x_h1.opt_has(v, "close"))
+      x_h1.render_hs.close(is_conn, v)
+
+def x_h1.render_hs.keep(upgrade: Bool, +n: String, +v: String) -> Bool:
+  x_h1.render_hs.keep.hit(x_h1.eq_ci(n, "connection"), upgrade, n, v)
 
 # The rev answer: the seed first, then each header, so one x_cat gives
 # the seed followed by the headers in order.
@@ -221,7 +286,7 @@ def x_h1.render_req.go(+upgrade: Bool, bad: Bool, +method: String, +path: String
     case True{}:
       Fail{(400, "bad request")}
     case False{}:
-      Done{HTTP.x_cat(HTTP.x_rev_push(body, HTTP.x_rev_push(HTTP.x_str_bytes("\r\n"), x_h1.render_hs.go(hs, HTTP.x_rev_push(HTTP.x_str_bytes(method ++ " " ++ path ++ " HTTP/1.1\r\nHost: " ++ host ++ ":" ++ U32.show(port) ++ "\r\n" ++ x_h1.render_cl(body, upgrade)), Nil{}), upgrade))))}
+      Done{HTTP.x_cat.go(HTTP.x_rev_push(HTTP.x_str_bytes("\r\n"), x_h1.render_hs.go(hs, HTTP.x_rev_push(HTTP.x_str_bytes(method ++ " " ++ path ++ " HTTP/1.1\r\nHost: " ++ host ++ ":" ++ U32.show(port) ++ "\r\n" ++ x_h1.render_cl(body, upgrade)), Nil{}), upgrade)), body)}
 
 # hs is + here (and only here): the header block is read twice, once by
 # bad_req and once by the render below.
@@ -264,7 +329,7 @@ def x_h1.reason(st: U32) -> String:
 # connection/upgrade fields the codec forbids. The 101 head keeps them
 # (show_resp_head below).
 def x_h1.show_resp(+status: U32, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) -> List<&2, U32>:
-  HTTP.x_cat(HTTP.x_rev_push(body, HTTP.x_rev_push(HTTP.x_str_bytes("\r\n"), x_h1.render_hs.go(hs, HTTP.x_rev_push(HTTP.x_str_bytes("HTTP/1.1 " ++ U32.show(status) ++ " " ++ x_h1.reason(status) ++ "\r\nContent-Length: " ++ U32.show(HTTP.x_len32(body)) ++ "\r\n"), Nil{}), False{}))))
+  HTTP.x_cat.go(HTTP.x_rev_push(HTTP.x_str_bytes("\r\n"), x_h1.render_hs.go(hs, HTTP.x_rev_push(HTTP.x_str_bytes("HTTP/1.1 " ++ U32.show(status) ++ " " ++ x_h1.reason(status) ++ "\r\nContent-Length: " ++ U32.show(HTTP.x_len32(body)) ++ "\r\n"), Nil{}), False{})), body)
 
 # The 101 head: status line + the handler's headers (Upgrade/Connection
 # kept via upgrade=True) + blank line. No Content-Length, no body — a 101
@@ -375,20 +440,6 @@ def x_h1.rest_lines(lines: List<&2, String>) -> List<&2, String>:
     case h <> t:
       t
 
-def x_h1.strip_cr.go(h: Char, t: String, is_cr: Bool) -> String:
-  match is_cr:
-    case True{}:
-      t
-    case False{}:
-      SCon{h, t}
-
-def x_h1.strip_cr(s: String) -> String:
-  match s:
-    case SNil{}:
-      SNil{}
-    case SCon{+h, t}:
-      x_h1.strip_cr.go(h, t, Char.is_eq(h, Chr{13}))
-
 # Caracter válido de método (RFC 9110 5.6.2 tchar).
 # ---------------------------------------------------------------------
 
@@ -460,23 +511,26 @@ def x_h1.target_ok(+p: String) -> Bool:
       Bool.or(x_h1.target_is_absolute(p),
         x_h1.target_is_authority(p))))
 
-def x_h1.abs_path.pick(+h: Char, +t: String, +rec: String, is_cut: Bool) -> String:
-  match is_cut:
-    case True{}:
-      SCon{h, t}
-    case False{}:
-      rec
-
-def x_h1.abs_path.go(+s: String) -> String:
+def x_h1.abs_path.idx.go(s: String, pos: U32, found: U32) -> U32:
   match s:
     case SNil{}:
-      "/"
+      found
     case SCon{+h, +t}:
-      x_h1.abs_path.pick(h, t, x_h1.abs_path.go(t),
-        Bool.or(Char.is_eq(h, '/'), Char.is_eq(h, '?')))
+      +cut = Bool.or(Char.is_eq(h, '/'), Char.is_eq(h, '?'))
+      +f0 = found
+      +p2 = (pos + 1 : U32)
+      +f2 = Bool.pick(U32, Bool.and(cut, U32.is_eq(f0, 0)), p2, f0)
+      x_h1.abs_path.idx.go(t, p2, f2)
+
+def x_h1.abs_path.at(+s: String, idx: U32) -> String:
+  match idx:
+    case 0:
+      "/"
+    case _:
+      HTTP.x_str_drop32(s, (idx - 1 : U32))
 
 def x_h1.abs_path(+s: String) -> String:
-  x_h1.abs_path.go(s)
+  x_h1.abs_path.at(s, x_h1.abs_path.idx.go(s, 0, 0))
 
 def x_h1.target_norm.absolute(+p: String, is_http: Bool) -> String:
   match is_http:
@@ -693,7 +747,7 @@ def x_h1.parse_hs.scanned(blank: Bool, +l1: String, rev: List<&2, HTTP.Hdr>, fou
 def x_h1.parse_hs.comb(ph: U32, +h: String, rev: List<&2, HTTP.Hdr>) -> U32 & List<&2, HTTP.Hdr>:
   match ph:
     case 0:
-      +l1 = String.trim(x_h1.strip_cr(h))
+      +l1 = String.trim(h)
       x_h1.parse_hs.scanned(x_h1.is_blank(h), l1, rev, x_h1.field_scan(l1))
     case _:
       (ph, rev)
@@ -860,35 +914,6 @@ def x_h1.te_any(hs: List<&2, HTTP.Hdr>) -> Bool:
 
 def x_h1.is_chunked(+hs: List<&2, HTTP.Hdr>) -> Bool:
   Bool.and(x_h1.te_any(hs), x_h1.te_go(hs, True{}))
-
-def x_h1.te_bad(+hs: List<&2, HTTP.Hdr>) -> Bool:
-  Bool.and(x_h1.te_any(hs), Bool.not(x_h1.is_chunked(hs)))
-
-# Compara nome de campo sem alocar: dobra a caixa char a char, sem
-# to_lower na string inteira. O want é sempre minúsculo.
-# ---------------------------------------------------------------------
-
-def x_h1.low_code.is_up(+code: U32, up: Bool) -> U32:
-  match up:
-    case True{}:
-      (code + 32 : U32)
-    case False{}:
-      code
-
-def x_h1.low_code(+code: U32) -> U32:
-  x_h1.low_code.is_up(code, Bool.and(U32.is_ge(code, 65), U32.is_le(code, 90)))
-
-def x_h1.name_is.go(+s: String, +w: String, acc: Bool) -> Bool:
-  match s w:
-    case SNil{} SNil{}:
-      acc
-    case SCon{+h1, +t1} SCon{+h2, +t2}:
-      x_h1.name_is.go(t1, t2, Bool.and(acc, U32.is_eq(x_h1.low_code(Char.to_u32(h1)), Char.to_u32(h2))))
-    case _ _:
-      False{}
-
-def x_h1.name_is(+s: String, +w: String) -> Bool:
-  x_h1.name_is.go(s, w, True{})
 
 # Só valida o valor quando o nome é o da regra: o match não
 # avalia o braço que não casa, então headers comuns não pagam
@@ -1127,8 +1152,23 @@ def x_h1.no_body(+method: String, +status: U32) -> Bool:
 # CT.BodyFrame): length-delimited, chunked, or absent. Reuse: the folds
 # own the rules, so the lanes stop threading three params for one
 # decision; the single-pass fold is future work if ever measured.
+def x_h1.frame_of.on(f: Bool & U32 & Bool & Bool & U32 & Bool & U32, +method: String, +status: U32) -> HTTP.BodyFrame:
+  match f:
+    case (_cb, r1):
+      match r1:
+        case (_cn, r2):
+          match r2:
+            case (ta, r3):
+              match r3:
+                case (to, r4):
+                  match r4:
+                    case (_hn, r5):
+                      match r5:
+                        case (_he, cv):
+                          HTTP.BodyFrame{cv, Bool.and(ta, to), x_h1.no_body(method, status)}
+
 def x_h1.frame_of(+hs: List<&2, HTTP.Hdr>, +method: String, +status: U32) -> HTTP.BodyFrame:
-  HTTP.BodyFrame{x_h1.fold_cl(x_h1.head_fold(hs)), x_h1.fold_chunked(x_h1.head_fold(hs)), x_h1.no_body(method, status)}
+  x_h1.frame_of.on(x_h1.head_fold(hs), method, status)
 
 # Chunked (RFC 9112 section 7.1.1): one grammar, one machine.
 # ----------------------------------------------------------
@@ -1211,48 +1251,6 @@ def x_h1.chunk_step(st: HTTP.ChunkSt, +bs: List<&2, U32>) -> HTTP.ChunkSt & HTTP
               match b:
                 case 48:
                   x_h1.chunk_step(HTTP.ChunkSt{0, 0n, 0, Nil{}}, rest)
-                case 49:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 1, Nil{}}, rest)
-                case 50:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 2, Nil{}}, rest)
-                case 51:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 3, Nil{}}, rest)
-                case 52:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 4, Nil{}}, rest)
-                case 53:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 5, Nil{}}, rest)
-                case 54:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 6, Nil{}}, rest)
-                case 55:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 7, Nil{}}, rest)
-                case 56:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 8, Nil{}}, rest)
-                case 57:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 9, Nil{}}, rest)
-                case 65:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 10, Nil{}}, rest)
-                case 66:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 11, Nil{}}, rest)
-                case 67:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 12, Nil{}}, rest)
-                case 68:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 13, Nil{}}, rest)
-                case 69:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 14, Nil{}}, rest)
-                case 70:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 15, Nil{}}, rest)
-                case 97:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 10, Nil{}}, rest)
-                case 98:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 11, Nil{}}, rest)
-                case 99:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 12, Nil{}}, rest)
-                case 100:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 13, Nil{}}, rest)
-                case 101:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 14, Nil{}}, rest)
-                case 102:
-                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 15, Nil{}}, rest)
                 case 59:
                   x_h1.chunk_step(HTTP.ChunkSt{1, 0n, 0, Nil{}}, rest)
                 case 13:
@@ -1264,7 +1262,7 @@ def x_h1.chunk_step(st: HTTP.ChunkSt, +bs: List<&2, U32>) -> HTTP.ChunkSt & HTTP
                     case _:
                       (st, HTTP.Bad{400, "bad chunked"})
                 case _:
-                  (st, HTTP.Bad{400, "bad chunked"})
+                  x_h1.chunk_step(HTTP.ChunkSt{7, 0n, 0, Nil{}}, bs)
         case 7:
           match bs:
             case Nil{}:
@@ -1668,7 +1666,7 @@ def client.head(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String,
         case False{}:
           client.head(~recv, ~send, ~close, 0, (s2, Done{Nil{}}), acc, fuel, method, False{}, False{}, upg)
         case True{}:
-          client.head(~recv, ~send, ~close, 4, (s2, Done{Nil{}}), acc, fuel, method, False{}, x_h1.info_clean(acc), upg)
+          client.head(~recv, ~send, ~close, 4, (s2, Done{Nil{}}), acc, fuel, method, False{}, x_h1.info_gate(x_h1.is_info(x_h1.status_of(acc)), acc), upg)
     case 4:
       (s4, r4) = got
       match info:
@@ -1905,6 +1903,16 @@ def x_h1.info_clean.go(r: Result<&1, &1, U32 & String, HTTP.Head>) -> Bool:
 def x_h1.info_clean(+acc: List<&2, U32>) -> Bool:
   x_h1.info_clean.go(client.stream.parsed(acc))
 
+# Fast path: a final response is not 1xx, so the strict full parse
+# waits for the rare interim head. status_of reads only the status
+# line; the phase-4 answer parse stays the single full parse.
+def x_h1.info_gate(probe: Bool, +acc: List<&2, U32>) -> Bool:
+  match probe:
+    case True{}:
+      x_h1.info_clean(acc)
+    case False{}:
+      False{}
+
 # The whole-response client (TASK-085 phase 2): the pure read chain
 # the open lane already drives (client.head through bd/chunk), seeded
 # with the leftover of the previous answer on the same connection. A
@@ -2031,9 +2039,10 @@ def loop.client(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String,
         case (st2, o):
           match o:
             case HTTP.Got{+chunk, +fin, +rest}:
-              +seen2 = (seen + HTTP.x_len32(chunk) : U32)
+              +len2 = HTTP.x_len32(chunk)
+              +seen2 = (seen + len2 : U32)
               +fin2 = Bool.pick(Bool, Bool.and(chunked, fin), False{}, fin)
-              loop.client(~recv, ~H, 7, got, Nil{}, fuel, False{}, method, nbody, chunked, cl, rest, seen2, st2, client.stream.data_act(H(HTTP.StreamData{chunk, fin2}), fin2), (x_h1.chunk_init(), HTTP.End{Nil{}}), (total + HTTP.x_len32(chunk) : U32), (chunks + 1 : U32), hres)
+              loop.client(~recv, ~H, 7, got, Nil{}, fuel, False{}, method, nbody, chunked, cl, rest, seen2, st2, client.stream.data_act(H(HTTP.StreamData{chunk, fin2}), fin2), (x_h1.chunk_init(), HTTP.End{Nil{}}), (total + len2 : U32), (chunks + 1 : U32), hres)
             case HTTP.NeedMore{missing, +rest}:
               loop.client(~recv, ~H, 9, got, Nil{}, fuel, False{}, method, nbody, chunked, cl, rest, seen, st2, act, (x_h1.chunk_init(), HTTP.End{Nil{}}), total, chunks, hres)
             case HTTP.End{+rest}:
@@ -2716,17 +2725,6 @@ def server.sock_of(got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>) ->
 # fold -> ... -> respond): Bend only sees defs already defined, so
 # loop.server is the one def allowed to loop and the answer path ends by
 # returning to it.
-def server.read_next(s: Socket, +rest: List<&2, U32>) ->
-  IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
-  IO.pure(Socket & Result<&1, &1, U32 & String, List<&2, U32>>,
-    (s, Done{rest}))
-
-def server.stop(s: Socket, e: U32 & String) ->
-  IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
-  (code, msg) = e
-  IO.pure(Socket & Result<&1, &1, U32 & String, List<&2, U32>>,
-    (s, Fail{(code, msg)}))
-
 # A terminal code the peer must see before the connection ends: 400..599 is
 # a status this server renders (the parse errors, the 413 caps, the 431
 # head cap), 0 ("close") and the 6xx transport codes (TLS/DNS) are not, and
@@ -2758,9 +2756,11 @@ def server.sent_keep(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & St
     case Done{u}:
       match keep:
         case True{}:
-          server.read_next(s2, rest)
+          IO.pure(Socket & Result<&1, &1, U32 & String, List<&2, U32>>,
+            (s2, Done{rest}))
         case False{}:
-          server.stop(s2, (0, "close"))
+          IO.pure(Socket & Result<&1, &1, U32 & String, List<&2, U32>>,
+            (s2, Fail{(0, "close")}))
 
 def server.respond(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), sock: Socket, +resp: HTTP.Response, +keep: Bool, +rest: List<&2, U32>) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   match resp:
@@ -3399,20 +3399,9 @@ def loop.open(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, L
 def server.open.start(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: HTTP.Request -> HTTP.Response, ~K: Socket -> List<&2, U32> -> IO(Unit), sock: Socket) -> IO(Unit):
   loop.open(~recv, ~send, ~close, ~H, ~K, 0, (sock, Done{Nil{}}), Nil{}, x_h1.body_fuel(), False{}, False{}, False{}, 0, Nil{}, 0, x_h1.chunk_init(), server.stream.no_ans(), (x_h1.chunk_init(), HTTP.End{Nil{}}), server.stream.no_head(), Nil{}, "", "", Nil{})
 
-def server.open.spawn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: HTTP.Request -> HTTP.Response, ~K: Socket -> List<&2, U32> -> IO(Unit), sock: Socket, l: Listener) ->
-  IO(Listener):
-  do IO<Listener>:
-    x : Unit <- IO.spawn(Unit, server.open.start(~recv, ~send, ~close, ~H, ~K, sock))
-    return l
-
 def server.open.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: HTTP.Request -> HTTP.Response, ~K: Socket -> List<&2, U32> -> IO(Unit), m: Listener & Result<&1, &1, U32 & String, Socket>) ->
   IO(Listener):
-  (l, r) = m
-  match r:
-    case Fail{e}:
-      IO.pure(Listener, l)
-    case Done{sock}:
-      server.open.spawn(~recv, ~send, ~close, ~H, ~K, sock, l)
+  server.conn(~(sock => server.open.start(~recv, ~send, ~close, ~H, ~K, sock)), m)
 
 def server.open.once(~H: HTTP.Request -> HTTP.Response, ~K: Socket -> List<&2, U32> -> IO(Unit), l: Listener) -> IO(Unit):
   do IO<Unit>:
