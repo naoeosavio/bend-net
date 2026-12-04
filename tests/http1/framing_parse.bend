@@ -11,8 +11,9 @@
 # 6. A 9-digit value that overflows U32 is 400: "FFFFFFFFF".
 # 7. The HEAD render prints the explicit length and no body.
 # 8. A handler Content-Length wins; without one, the body length is used.
+# 9. Non-hex byte in the size line is 400; 0x0FFFFFFF is not an overflow.
 #
-# Golden 9.
+# Golden 11.
 import Base
 import ../../lib/http1.bend as HTTP1
 import ../../lib/http.bend as HTTP
@@ -67,9 +68,11 @@ def main() -> IO(U32):
     h : U32 = b2u(U32.is_eq(HTTP1.x_h1.head_clen(
       [HTTP.Hdr{"Content-Length", "7"}], HTTP.x_str_bytes("abc")), 7))
     i : U32 = b2u(U32.is_eq(HTTP1.x_h1.head_clen(Nil{}, HTTP.x_str_bytes("abc")), 3))
-    +total : U32 = (a + b + c + d + e + f + g + h + i : U32)
+    j : U32 = bad_code(step("0g\r\n"), 400)
+    k : U32 = b2u(U32.is_eq(HTTP1.x_h1.chunk_size.st(U32.is_gt(268435455, 268435455)), 7))
+    +total : U32 = (a + b + c + d + e + f + g + h + i + j + k : U32)
     w : Unit <- IO.print(U32.show(total))
     z : Unit <- IO.die(Unit, 0, "")
     return total
 
-#|9
+#|11

@@ -13,15 +13,16 @@ Published bundle is `lib/package.bend` (http + http1 + http2 + httpx + wsm
 - The H2 wire is `lib/http2.bend` as `HTTP2`: the frames, the HPACK codec,
   the flow pump and the H2 lanes. It does not dial or accept; the facade
   calls it. A caller that names an H2 leaf imports this file too.
-- The H1 wire is `lib/http1.bend` as `HTTP1`: the request render, the head
-  and body parsers, the reason table, the chunked codec, the keep-alive
+- The H1 wire is split: `lib/http1_core.bend` as `CORE` holds the pure
+  leaves (request render, head/body parsers, reason table, chunked codec,
+  framing helpers); `lib/http1.bend` as `HTTP1` holds the keep-alive
   machine, the H1 stream lanes, the `101` upgrade machine and the
   per-connection runners. Its named entries own their transports
   (TASK-081 Phase 3): the client dials (`client.connect` TCP,
   `client.connect[_in]secure` TLS) and the server accepts
   (`server.accept` TCP, `server.accept_secure` TLS); the `.conn` arms keep
   `~recv`/`~send`/`~close` for a caller that owns its transport. A caller
-  that names an H1 leaf imports this file too.
+  that names an `x_h1.*` leaf imports `lib/http1_core.bend` too.
 - The core is `lib/http.bend` as `HTTP`: the 25 Data types, the byte and text
   leaves, the string checks and the request validation. A caller that names a
   type or a leaf imports this file too, because Bend does not reexport.
