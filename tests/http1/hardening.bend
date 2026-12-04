@@ -21,7 +21,7 @@
 # fix every refusal above was a silent close (or, for the framing pair, a
 # served request whose body the two framings disagreed on).
 #
-# Score: one point per case, golden 12.
+# Score: one point per case, golden 17.
 import Base
 import ../../lib/tcp.bend as TCP
 import ../../lib/http1.bend as HTTP1
@@ -205,6 +205,120 @@ def run_stream(+port: U32, +req: String, +want: String) -> IO(U32):
     b : Listener & U32 <- listen_any(8n, port)
     case_stream(b, req, want)
 
+
+# Task-089: the framing defects. One case each.
+def req_big_cl() -> String:
+  "POST /a HTTP/1.1\r\nHost: a\r\nContent-Length: 4294967296\r\n\r\n"
+
+def req_big_chunk() -> String:
+  "POST /a HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n100000001\r\nA\r\n0\r\n\r\n"
+
+def body_service(req: HTTP.Request) -> HTTP.Response:
+  HTTP.Response{200, Nil{}, HTTP.x_str_bytes("abc")}
+
+def upgrade_service(req: HTTP.Request) -> HTTP.Response:
+  HTTP.Response{101, [HTTP.Hdr{"upgrade", "websocket"},
+    HTTP.Hdr{"connection", "upgrade"}], Nil{}}
+
+def body_side(l: Listener) -> IO(Unit):
+  HTTP1.server.on(~body_service, l)
+
+def upgrade_side(l: Listener) -> IO(Unit):
+  HTTP1.server.on(~upgrade_service, l)
+
+def hit_neg(r: Result<&1, &1, U32 & String, String>, +want: String, +forbid: String) -> U32:
+  match r:
+    case Fail{e}:
+      0
+    case Done{+resp}:
+      U32.mul(b2u(String.starts_with(resp, "HTTP/1.1 " ++ want)),
+        U32.mul(b2u(Bool.not(String.contains(resp, forbid))),
+          b2u(String.contains(resp, "Content-Length: 3"))))
+
+def raw_neg.got(got: Socket & Result<&1, &1, U32 & String, String>, +want: String, +forbid: String) -> IO(U32):
+  (s2, r2) = got
+  do IO<U32>:
+    x : Unit <- Socket.close(s2)
+    IO.pure(U32, hit_neg(r2, want, forbid))
+
+def raw_neg.sent(sent: Socket & Result<&1, &1, U32 & String, Unit>, +want: String, +forbid: String) -> IO(U32):
+  (sock, r) = sent
+  match r:
+    case Fail{e}:
+      do IO<U32>:
+        x : Unit <- Socket.close(sock)
+        IO.pure(U32, 0)
+    case Done{u}:
+      do IO<U32>:
+        got : Socket & Result<&1, &1, U32 & String, String> <- TCP.recv(sock, 32768)
+        raw_neg.got(got, want, forbid)
+
+def raw_neg(conn: Result<&1, &1, U32 & String, Socket>, +req: String, +want: String, +forbid: String) -> IO(U32):
+  match conn:
+    case Fail{e}:
+      IO.pure(U32, 0)
+    case Done{sock}:
+      do IO<U32>:
+        sent : Socket & Result<&1, &1, U32 & String, Unit> <- TCP.send(sock, req)
+        raw_neg.sent(sent, want, forbid)
+
+def run_neg.go(b: Listener & U32, +req: String, +want: String, +forbid: String) -> IO(U32):
+  (l, p) = b
+  do IO<U32>:
+    chan : Chan(Unit) <- IO.fork(Unit, body_side(l))
+    conn : Result<&1, &1, U32 & String, Socket> <- TCP.connect("127.0.0.1", p)
+    raw_neg(conn, req, want, forbid)
+
+def run_neg(+port: U32, +req: String, +want: String, +forbid: String) -> IO(U32):
+  do IO<U32>:
+    b : Listener & U32 <- listen_any(8n, port)
+    run_neg.go(b, req, want, forbid)
+
+def run_upgrade.go(b: Listener & U32, +req: String, +want: String) -> IO(U32):
+  (l, p) = b
+  do IO<U32>:
+    chan : Chan(Unit) <- IO.fork(Unit, upgrade_side(l))
+    conn : Result<&1, &1, U32 & String, Socket> <- TCP.connect("127.0.0.1", p)
+    raw_case(conn, req, want, "upgrade")
+
+def run_upgrade(+port: U32, +req: String, +want: String) -> IO(U32):
+  do IO<U32>:
+    b : Listener & U32 <- listen_any(8n, port)
+    run_upgrade.go(b, req, want)
+
+def resp_ok.go(rs: List<&2, HTTP.Response>, acc: U32) -> U32:
+  match rs:
+    case Nil{}:
+      acc
+    case HTTP.Response{status, headers, body} <> t:
+      +n = Bool.pick(U32, U32.is_eq(status, 200), 1, 0)
+      resp_ok.go(t, (acc + n : U32))
+
+def resp_ok(rs: Result<&1, &1, U32 & String, List<&2, HTTP.Response>>) -> U32:
+  match rs:
+    case Fail{e}:
+      0
+    case Done{+list}:
+      resp_ok.go(list, 0)
+
+def run_batch.go(b: Listener & U32) -> IO(U32):
+  (l, p) = b
+  +pp = p
+  do IO<U32>:
+    chan : Chan(Unit) <- IO.fork(Unit, server_side(l))
+    conn : Result<&1, &1, U32 & String, Socket> <- TCP.connect("127.0.0.1", pp)
+    rs : Result<&1, &1, U32 & String, List<&2, HTTP.Response>> <-
+      HTTP1.client.on.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close,
+        conn, "localhost", pp,
+        [HTTP.Request{"GET", "/a", Nil{}, HTTP.x_str_bytes("abc")},
+         HTTP.Request{"GET", "/b", Nil{}, Nil{}}])
+    IO.pure(U32, b2u(U32.is_eq(resp_ok(rs), 2)))
+
+def run_batch(+port: U32) -> IO(U32):
+  do IO<U32>:
+    b : Listener & U32 <- listen_any(8n, port)
+    run_batch.go(b)
+
 def main() -> IO(U32):
   do IO<U32>:
     a : U32 <- run_one(PORT(), req_no_host(), "400", "")
@@ -219,9 +333,16 @@ def main() -> IO(U32):
     j : U32 <- run_one((PORT() + 9 : U32), req_ok(), "200", "abc")
     k : U32 <- run_open((PORT() + 10 : U32), req_te_cl(), "400")
     m : U32 <- run_stream((PORT() + 11 : U32), req_no_host(), "400")
-    +total : U32 = (a + b + c + d + e + f + g + h + i + j + k + m : U32)
+    n : U32 <- run_one((PORT() + 12 : U32), req_big_cl(), "400", "")
+    o : U32 <- run_one((PORT() + 13 : U32), req_big_chunk(), "400", "")
+    q : U32 <- run_neg((PORT() + 14 : U32),
+      "HEAD /a HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", "200", "abc")
+    r : U32 <- run_upgrade((PORT() + 15 : U32),
+      "GET /a HTTP/1.1\r\nHost: a\r\nConnection: upgrade\r\nUpgrade: websocket\r\n\r\n", "101")
+    s2 : U32 <- run_batch((PORT() + 16 : U32))
+    +total : U32 = (a + b + c + d + e + f + g + h + i + j + k + m + n + o + q + r + s2 : U32)
     w : Unit <- IO.print(U32.show(total))
     z : Unit <- IO.die(Unit, 0, "")
     return total
 
-#|12
+#|17
