@@ -744,4 +744,60 @@
 # The open family's runners: the per-socket start, the fork wrapper
 # and the conn arm. The named accepts mirror server.* with the upgrade
 # handler contract. `once` counts connections, not requests.
+
+## TASK-090 phase 4 — the reversed cut and the fragment accumulator
+
+The text above describes the body path as it was before phase 4. Two
+notes are now out of date and this section replaces them.
+
+The CL cut (`frame.cl_cut`) no longer flattens. `x_h1.take_rest`
+already walks the buffer once and answers the cut reversed, so the cut
+is that reversed list: `Got.unit` leaves the cut in reverse order. The
+chunked codec follows the same rule: `x_h1.take_rev` stores each slice
+reversed in `ChunkSt.acc`, and `x_h1.chunk_close` joins them into the
+reversed body (`chunk_close.rev` flips the fragment list with a tail
+pass, `chunk_close.go` appends each reversed slice, also tail). So
+`Got.unit` is reversed for both framings, and it is the only contract
+change: `HTTP.UnitOut` itself keeps its shape.
+
+The buffered loops (`loop.collect`, `loop.open`, `server.collect.answer`)
+and the client body readers (`client.bd`, `client.chunk`) keep their
+body accumulator as a list of reversed fragments, `List<List<U32>>`.
+The push is `chunk <> rev`, a cons: no copy. The one flatten is
+`x_h1.x_cat_frags` at the answer, one tail pass per byte. The copy
+count per byte of body is therefore:
+
+| path | before | after |
+|---|---|---|
+| server/client CL | 4 | 2 |
+| client/server chunked | 5 | 3 |
+
+(before: take_rest or x_take32 twice, the cut's x_cat, the x_rev_push,
+the answer's x_cat; after: the cut and the flatten.) The floor with a
+flat `Request.body`/`Response.body` is 1 copy, which needs the
+(carried_len) representation of the last fragment: the cut would hand
+back the buffer slice without copying and the flatten would stop at the
+declared length.
+
+`client.bd` seeds its accumulator with `x_h1.take_rev(got0, rest)` and
+carries the bytes past the body in its `tail` parameter, so the answer
+does not trim with `x_take32` any more and the leftover reaches the
+keep-alive seed unchanged. Its completion test stays `need`.
+
+The two STREAM lanes (`loop.server`, `loop.client`) keep the forward
+contract of their public event: `H1ReqData.chunk` and
+`HTTP.StreamData.chunk` still arrive in order, because the handler
+builds its own accumulator. Each stream lane pays the one `x_cat` that
+restores the order of the cut, which is the copy the buffered lanes
+saved; their `rev` stays a flat reversed list.
+
+Bend rules this shape needs, for the next reader:
+
+- `xs <> ys` is a cons ONLY when `xs` is the element type of `ys`;
+  two flat lists do not concat with `<>` (use `List.append`). That is
+  what makes the fragment push free.
+- A joint match lists its params in declaration order (`match a b`),
+  and a nested match over two params needs `@unsafe`.
+- `x_h1.chunk_close` must stay tail-recursive: a peer can send 2 MiB
+  of 1-byte chunks, so the fragment count is unbounded by the body cap.
 ```
