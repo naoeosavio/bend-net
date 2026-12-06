@@ -25,11 +25,11 @@ import ../../lib/httpx.bend as HTTPX
 import ../../lib/http.bend as HTTP
 import ../../lib/wsm.bend as WSM
 
-def cors() -> List<&2, HTTP.Hdr>:
-  [HTTP.Hdr{"Access-Control-Allow-Origin", "*"}]
+def cors() -> List<&2, HTTPX.Hdr>:
+  [HTTPX.Hdr{"Access-Control-Allow-Origin", "*"}]
 
-def close_hdrs() -> List<&2, HTTP.Hdr>:
-  [HTTP.Hdr{"Access-Control-Allow-Origin", "*"}, HTTP.Hdr{"Connection", "close"}]
+def close_hdrs() -> List<&2, HTTPX.Hdr>:
+  [HTTPX.Hdr{"Access-Control-Allow-Origin", "*"}, HTTPX.Hdr{"Connection", "close"}]
 
 def txt(s: String) -> List<&2, U32>:
   HTTP.x_str_bytes(s)
@@ -43,21 +43,21 @@ def is_chunk(path: String) -> Bool:
 def is_close(path: String) -> Bool:
   String.eq(path, "/close")
 
-def route_go(is_echo: Bool, is_chunk: Bool, is_close: Bool, +body: List<&2, U32>) -> HTTP.Response:
+def route_go(is_echo: Bool, is_chunk: Bool, is_close: Bool, +body: List<&2, U32>) -> HTTPX.Response:
   match is_echo is_chunk is_close:
     case True{} _ _:
-      HTTP.Response{200, cors(), body}
+      HTTPX.Response{200, cors(), body}
     case _ True{} _:
-      HTTP.Response{200, cors(), txt("Wikipedia")}
+      HTTPX.Response{200, cors(), txt("Wikipedia")}
     case _ _ True{}:
-      HTTP.Response{200, close_hdrs(), txt("bye")}
+      HTTPX.Response{200, close_hdrs(), txt("bye")}
     case _ _ _:
-      HTTP.Response{404, cors(), Nil{}}
+      HTTPX.Response{404, cors(), Nil{}}
 
-def h1_h(req: HTTP.Request) -> IO(HTTP.Response):
+def h1_h(req: HTTPX.Request) -> IO(HTTPX.Response):
   match req:
-    case HTTP.Request{method, +path, headers, body}:
-      IO.pure(HTTP.Response, route_go(is_echo(path), is_chunk(path), is_close(path), body))
+    case HTTPX.Request{method, +path, headers, body}:
+      IO.pure(HTTPX.Response, route_go(is_echo(path), is_chunk(path), is_close(path), body))
 
 def ws_h(ev: WSM.WSEv) -> IO(WSM.WSOut):
   match ev:

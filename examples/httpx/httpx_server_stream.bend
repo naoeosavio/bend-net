@@ -17,18 +17,18 @@ def cap() -> U32:
 def over_cap(+chunk: List<&2, U32>) -> Bool:
   U32.is_gt(U32.from_nat(HTTP.x_len(chunk)), cap())
 
-def h_data_go(is_over: Bool, +chunk: List<&2, U32>) -> HTTP.SrvOut:
+def h_data_go(is_over: Bool, +chunk: List<&2, U32>) -> HTTPX.SrvOut:
   match is_over:
     case True{}:
-      HTTP.RespondEarly{HTTP.Response{413, Nil{}, Nil{}}}
+      HTTPX.RespondEarly{HTTPX.Response{413, Nil{}, Nil{}}}
     case False{}:
-      HTTP.RespondEarly{HTTP.Response{200, Nil{}, chunk}}
+      HTTPX.RespondEarly{HTTPX.Response{200, Nil{}, chunk}}
 
-def h(ev: HTTP.SrvEv) -> HTTP.SrvOut:
+def h(ev: HTTPX.SrvEv) -> HTTPX.SrvOut:
   match ev:
-    case HTTP.SrvReqHead{slot, head}:
-      HTTP.Continue{}
-    case HTTP.SrvReqData{slot, +chunk, fin}:
+    case HTTPX.SrvReqHead{slot, head}:
+      HTTPX.Continue{}
+    case HTTPX.SrvReqData{slot, +chunk, fin}:
       h_data_go(over_cap(chunk), chunk)
 
 law server:
