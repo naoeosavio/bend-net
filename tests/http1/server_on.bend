@@ -52,10 +52,10 @@ def hit_101_rest(r: Result<&1, &1, U32 & String, String>, +want: String) -> U32 
         b2u(String.contains(raw, want)))
 
 # Case 1 handler: answers 200, never upgrades.
-def echo_h(req: HTTP.Request) -> HTTP.Response:
+def echo_h(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      HTTP.Response{200, Nil{}, Nil{}}
+      HTTP1.resp(200, Nil{}, Nil{})
 
 # Case 2 handler: the data chunks push onto the app's accumulator, the
 # last chunk answers the echo of the whole body.
@@ -63,18 +63,18 @@ def sh_echo(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
   match ev:
     case HTTP1.H1ReqHead{head}:
       HTTP1.H1Continue{Nil{}}
-    case HTTP1.H1ReqData{+chunk, fin, +rev}:
+    case HTTP1.H1ReqData{+buf, len, fin, +rev}:
       match fin:
         case True{}:
-          HTTP1.H1Respond{HTTP.Response{200, Nil{}, HTTP.x_cat(HTTP.x_rev_push(chunk, rev))}}
+          HTTP1.H1Respond{HTTP1.resp(200, Nil{}, HTTP.x_cat(HTTP.x_rev_push(HTTP.x_take32(len, buf), rev)))}
         case False{}:
-          HTTP1.H1Continue{HTTP.x_rev_push(chunk, rev)}
+          HTTP1.H1Continue{HTTP.x_rev_push(HTTP.x_take32(len, buf), rev)}
 
 # Cases 3 and 4 handler: answers the upgrade 101.
-def up_h(req: HTTP.Request) -> HTTP.Response:
+def up_h(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}
+      HTTP1.resp(101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{})
 
 # The ~K of case 3: echoes the rest through the lent socket, then
 # closes. A failed send still closes: the send error already ended the

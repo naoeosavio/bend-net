@@ -8,10 +8,10 @@ import ../../lib/tcp.bend as TCP
 import ../../lib/http1.bend as HTTP1
 import ../../lib/http.bend as HTTP
 
-def echo(req: HTTP.Request) -> HTTP.Response:
+def echo(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      HTTP.Response{200, Nil{}, body}
+      HTTP1.resp(200, Nil{}, body)
 
 def b2u(b: Bool) -> U32:
   match b:
@@ -23,12 +23,12 @@ def b2u(b: Bool) -> U32:
 def client_score_body(+status: U32, +body: List<&2, U32>) -> U32:
   b2u(Bool.and(U32.is_eq(status, 200), U32.is_eq(HTTP.x_eq(body, HTTP.x_str_bytes("hello")), 1)))
 
-def client_score_resp(resp: HTTP.Response) -> U32:
+def client_score_resp(resp: HTTP1.H1Resp) -> U32:
   match resp:
-    case HTTP.Response{+status, +headers, +body}:
-      client_score_body(status, body)
+    case HTTP1.H1Resp{+status, +headers, +body}:
+      client_score_body(status, HTTP.x_rope_cat(body))
 
-def client_score(r: Result<&1, &1, U32 & String, HTTP.Response>) -> U32:
+def client_score(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>) -> U32:
   match r:
     case Fail{e}:
       0
@@ -37,7 +37,7 @@ def client_score(r: Result<&1, &1, U32 & String, HTTP.Response>) -> U32:
 
 def client(+port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once_insecure("127.0.0.1", port, HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello")})
+    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once_insecure("127.0.0.1", port, HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello")})
     IO.pure(U32, client_score(r))
 
 law server_side:

@@ -61,7 +61,7 @@ def fail_code(r: Result<&1, &1, U32 & String, List<&2, U32>>, +want: U32) ->
       0
 
 # fail_code_req(r, want): the same check over a Response result.
-def fail_code_req(r: Result<&1, &1, U32 & String, HTTP.Response>, +want: U32) ->
+def fail_code_req(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>, +want: U32) ->
   U32:
   match r:
     case Fail{(c, e)}:
@@ -111,27 +111,27 @@ def hdrs_none(hs: List<&2, HTTP.Hdr>) -> Bool:
 # resp_is_500(resp): 1 iff the guard collapsed the response: 500, no
 # headers at all, no body. Nothing of what the handler asked to send is
 # left — not even the field that was fine.
-def resp_is_500(resp: HTTP.Response) -> U32:
+def resp_is_500(resp: HTTP1.H1Resp) -> U32:
   match resp:
-    case HTTP.Response{+status, +headers, +body}:
+    case HTTP1.H1Resp{+status, +headers, +body}:
       b2u(Bool.and(U32.is_eq(status, 500),
-        Bool.and(hdrs_none(headers), List.is_empty(&2, U32, body))))
+        Bool.and(hdrs_none(headers), List.is_empty(&2, U32, HTTP.x_rope_cat(body)))))
 
 # resp_kept(resp): 1 iff a renderable response came through untouched.
-def resp_kept(resp: HTTP.Response) -> U32:
+def resp_kept(resp: HTTP1.H1Resp) -> U32:
   match resp:
-    case HTTP.Response{+status, +headers, +body}:
+    case HTTP1.H1Resp{+status, +headers, +body}:
       b2u(Bool.and(U32.is_eq(status, 200),
-        U32.is_eq(HTTP.x_eq(body, HTTP.x_str_bytes("keep")), 1)))
+        U32.is_eq(HTTP.x_eq(HTTP.x_rope_cat(body), HTTP.x_str_bytes("keep")), 1)))
 
 def v_resp_bad() -> U32:
   resp_is_500(HTTP1.server.safe_resp(
-    HTTP.Response{200, [hdr("x-echo", "a\r\nInjected: 1")],
-      HTTP.x_str_bytes("leak")}))
+    HTTP1.resp(200, [hdr("x-echo", "a\r\nInjected: 1")],
+      HTTP.x_str_bytes("leak"))))
 
 def v_resp_ok() -> U32:
   resp_kept(HTTP1.server.safe_resp(
-    HTTP.Response{200, [hdr("x-ok", "1")], HTTP.x_str_bytes("keep")}))
+    HTTP1.resp(200, [hdr("x-ok", "1")], HTTP.x_str_bytes("keep"))))
 
 def vectors() -> U32:
   (v_value_crlf() + v_name_crlf() + v_value_nul() + v_value_space_ok()
@@ -190,28 +190,28 @@ def seen_text(is_injected: Bool) -> String:
 # parsed headers (never a body echo), so the response body is the witness
 # of what crossed the wire; /bad asks for the header that cannot be
 # rendered, which is Phase 3's trigger.
-def route_go(+headers: List<&2, HTTP.Hdr>, is_bad: Bool) -> HTTP.Response:
+def route_go(+headers: List<&2, HTTP.Hdr>, is_bad: Bool) -> HTTP1.H1Resp:
   match is_bad:
     case True{}:
-      HTTP.Response{200, [hdr("x-echo", "a\r\nInjected: 1")],
-        HTTP.x_str_bytes("leak")}
+      HTTP1.resp(200, [hdr("x-echo", "a\r\nInjected: 1")],
+        HTTP.x_str_bytes("leak"))
     case False{}:
-      HTTP.Response{200, Nil{},
-        HTTP.x_str_bytes(seen_text(seen_go(headers, False{})))}
+      HTTP1.resp(200, Nil{},
+        HTTP.x_str_bytes(seen_text(seen_go(headers, False{}))))
 
-def echo_service(req: HTTP.Request) -> HTTP.Response:
+def echo_service(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{method, path, headers, body}:
       route_go(headers, String.eq(path, "/bad"))
 
-def body_ok(resp: HTTP.Response, +want: String) -> U32:
+def body_ok(resp: HTTP1.H1Resp, +want: String) -> U32:
   match resp:
-    case HTTP.Response{+status, +headers, +body}:
+    case HTTP1.H1Resp{+status, +headers, +body}:
       b2u(Bool.and(U32.is_eq(status, 200),
-        U32.is_eq(HTTP.x_eq(body, HTTP.x_str_bytes(want)), 1)))
+        U32.is_eq(HTTP.x_eq(HTTP.x_rope_cat(body), HTTP.x_str_bytes(want)), 1)))
 
 # ok_reply(r, want): 1 iff r is a 200 whose body is `want`.
-def ok_reply(r: Result<&1, &1, U32 & String, HTTP.Response>, +want: String) ->
+def ok_reply(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>, +want: String) ->
   U32:
   match r:
     case Fail{e}:
@@ -223,14 +223,14 @@ def ok_reply(r: Result<&1, &1, U32 & String, HTTP.Response>, +want: String) ->
 # injected field absent (the parser would have made one out of the split),
 # no body. Content-Length rides in the parsed headers, so only the injected
 # name is checked here, not emptiness.
-def reply_500.go(resp: HTTP.Response) -> U32:
+def reply_500.go(resp: HTTP1.H1Resp) -> U32:
   match resp:
-    case HTTP.Response{+status, +headers, +body}:
+    case HTTP1.H1Resp{+status, +headers, +body}:
       b2u(Bool.and(U32.is_eq(status, 500),
         Bool.and(Bool.not(seen_go(headers, False{})),
-          List.is_empty(&2, U32, body))))
+          List.is_empty(&2, U32, HTTP.x_rope_cat(body)))))
 
-def reply_500(r: Result<&1, &1, U32 & String, HTTP.Response>) -> U32:
+def reply_500(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>) -> U32:
   match r:
     case Fail{e}:
       0
@@ -241,19 +241,19 @@ def reply_500(r: Result<&1, &1, U32 & String, HTTP.Response>) -> U32:
 # TASK-082): the answer carries the counts, the response and the
 # leftover seed; this ladder scores the response and keeps the socket,
 # so the extra fields drop here.
-def exch_drop(raw: Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>>) ->
-  IO(Socket & Result<&1, &1, U32 & String, HTTP.Response>):
+def exch_drop(raw: Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>>) ->
+  IO(Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp>):
   (sock, r) = raw
   match r:
     case Fail{e}:
-      IO.pure(Socket & Result<&1, &1, U32 & String, HTTP.Response>, (sock, Fail{e}))
+      IO.pure(Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp>, (sock, Fail{e}))
     case Done{pr}:
       (resp, _rest) = pr
-      IO.pure(Socket & Result<&1, &1, U32 & String, HTTP.Response>, (sock, Done{resp}))
+      IO.pure(Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp>, (sock, Done{resp}))
 
 # The last step: score the guarded /bad answer and close. `ab` is the score
 # of the two exchanges that came before it on this same socket.
-def wire_done(out: Socket & Result<&1, &1, U32 & String, HTTP.Response>, +ab: U32) ->
+def wire_done(out: Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp>, +ab: U32) ->
   IO(U32):
   (s3, r3) = out
   do IO<U32>:
@@ -261,32 +261,32 @@ def wire_done(out: Socket & Result<&1, &1, U32 & String, HTTP.Response>, +ab: U3
     cl : Unit <- Socket.close(s3)
     IO.pure(U32, (ab + c : U32))
 
-def wire_bad(out: Socket & Result<&1, &1, U32 & String, HTTP.Response>, +a: U32, +port: U32) ->
+def wire_bad(out: Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp>, +a: U32, +port: U32) ->
   IO(U32):
   (s2, r2) = out
   do IO<U32>:
     +b : U32 = ok_reply(r2, "CLEAN")
-    raw : Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, s2, HTTP1.x_h1.render_req("GET", "/bad", "127.0.0.1", port, Nil{}, Nil{}), "GET", Nil{})
-    out3 : Socket & Result<&1, &1, U32 & String, HTTP.Response> <- exch_drop(raw)
+    raw : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, s2, HTTP1.x_h1.render_req("GET", "/bad", "127.0.0.1", port, Nil{}, Nil{}), "GET", Nil{})
+    out3 : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp> <- exch_drop(raw)
     wire_done(out3, (a + b : U32))
 
 # The exchanges on one socket, in order. wire_go sends the bad-header
 # request; the pair comes back with the socket untouched (the render failed
 # before any byte), and wire_clean reuses that same socket for a clean
 # request, which is what only works if nothing was written.
-def wire_clean(out: Socket & Result<&1, &1, U32 & String, HTTP.Response>, +port: U32) ->
+def wire_clean(out: Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp>, +port: U32) ->
   IO(U32):
   (s1, r1) = out
   do IO<U32>:
     +a : U32 = fail_code_req(r1, 400)
-    raw : Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, s1, HTTP1.x_h1.render_req("POST", "/echo", "127.0.0.1", port, Nil{}, HTTP.x_str_bytes("ho")), "POST", Nil{})
-    out2 : Socket & Result<&1, &1, U32 & String, HTTP.Response> <- exch_drop(raw)
+    raw : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, s1, HTTP1.x_h1.render_req("POST", "/echo", "127.0.0.1", port, Nil{}, HTTP.x_str_bytes("ho")), "POST", Nil{})
+    out2 : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp> <- exch_drop(raw)
     wire_bad(out2, a, port)
 
 def wire_go(sock: Socket, +port: U32) -> IO(U32):
   do IO<U32>:
-    raw : Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>> <- HTTP1.client.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, sock, HTTP1.x_h1.render_req("POST", "/echo", "127.0.0.1", port, [hdr("x", "a\r\nInjected: 1")], HTTP.x_str_bytes("hi")), "POST", Nil{})
-    out1 : Socket & Result<&1, &1, U32 & String, HTTP.Response> <- exch_drop(raw)
+    raw : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, sock, HTTP1.x_h1.render_req("POST", "/echo", "127.0.0.1", port, [hdr("x", "a\r\nInjected: 1")], HTTP.x_str_bytes("hi")), "POST", Nil{})
+    out1 : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp> <- exch_drop(raw)
     wire_clean(out1, port)
 
 def srv_side(l: Listener) -> IO(U32):

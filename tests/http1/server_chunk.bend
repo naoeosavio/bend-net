@@ -41,10 +41,10 @@ def b2u(b: Bool) -> U32:
 
 # The handler: 200 with the request body echoed as text, so the raw client
 # can read the decoded body straight out of the response.
-def echo_body(req: HTTP.Request) -> HTTP.Response:
+def echo_body(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      HTTP.Response{200, Nil{}, HTTP.x_str_bytes("OK:" ++ HTTP.x_bytes_str(body))}
+      HTTP1.resp(200, Nil{}, HTTP.x_str_bytes("OK:" ++ HTTP.x_bytes_str(body)))
 
 # The ~K of the upgrade lane: only a 101 would call it, and this handler
 # never answers 101, so it just closes (kept a plain def, not IO.die, so a
@@ -168,8 +168,10 @@ def req_chunked(+close_it: Bool) -> String:
 def req_bad() -> String:
   "POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\nzz\r\nAB"
 
-# A body that decodes to more than the server's 2 MiB cap: 2097153
-# bytes (0x200001) of 'A' in one chunk.
+# A body declared past the server's 128 MiB cap. The head check answers
+# 413 before a body byte, so the request carries no payload. (A chunked
+# body over the cap still answers 413 mid-body through the same gate, but
+# proving it needs 128 MiB on the wire.)
 @unsafe
 def filler.go(+n: U32, +acc: List<&2, U32>) -> List<&2, U32>:
   match n:
@@ -182,7 +184,7 @@ def filler(n: U32) -> String:
   HTTP.x_bytes_str(filler.go(n, Nil{}))
 
 def req_over() -> String:
-  "POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n200001\r\n" ++ filler(2097153) ++ "\r\n0\r\n\r\n"
+  "POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 134217729\r\nConnection: close\r\n\r\n"
 
 
 def listen_retry(port: U32, r: Result<&1, &1, U32 & String, Listener>, rest: IO(Listener & U32)) -> IO(Listener & U32):

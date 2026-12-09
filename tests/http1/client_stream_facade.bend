@@ -21,26 +21,26 @@ def b2u(b):
       0
 
 law h_all:
-  for ev: HTTP.StreamEv
-  HTTP.StreamOut
+  for ev: HTTP1.H1CliEv
+  HTTP1.H1CliOut
 
 def h_all(ev):
   match ev:
-    case HTTP.StreamHead{head}:
-      HTTP.StreamContinue{}
-    case HTTP.StreamData{chunk, fin}:
-      HTTP.StreamContinue{}
+    case HTTP1.H1CliHead{head}:
+      HTTP1.H1CliContinue{}
+    case HTTP1.H1CliData{+buf, len, +fin}:
+      HTTP1.H1CliContinue{}
 
 law h_cancel:
-  for ev: HTTP.StreamEv
-  HTTP.StreamOut
+  for ev: HTTP1.H1CliEv
+  HTTP1.H1CliOut
 
 def h_cancel(ev):
   match ev:
-    case HTTP.StreamHead{head}:
-      HTTP.StreamCancel{}
-    case HTTP.StreamData{chunk, fin}:
-      HTTP.StreamCancel{}
+    case HTTP1.H1CliHead{head}:
+      HTTP1.H1CliCancel{}
+    case HTTP1.H1CliData{+buf, len, +fin}:
+      HTTP1.H1CliCancel{}
 
 law score_stream:
   for r: Result<&1, &1, (U32 & String), (U32 & U32)>
@@ -68,12 +68,12 @@ def score_cancel(r):
 
 law echo_service:
   for req: HTTP.Request
-  HTTP.Response
+  HTTP1.H1Resp
 
 def echo_service(req):
   match req:
     case HTTP.Request{method, path, headers, body}:
-      HTTP.Response{200, Nil{}, body}
+      HTTP1.resp(200, Nil{}, body)
 
 law client:
   for +port: U32

@@ -90,10 +90,10 @@ def b2u(b: Bool) -> U32:
       0
 
 # The buffered fold server: echoes the folded request body, keep-alive.
-def echo(req: HTTP.Request) -> HTTP.Response:
+def echo(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      HTTP.Response{200, Nil{}, body}
+      HTTP1.resp(200, Nil{}, body)
 
 # 3000 headers of "x-pad: aaaa": a ~39 KB block, past the old render
 # wall (Base's List.append faults near 32k cells on its first side).
@@ -108,26 +108,26 @@ def big_hs() -> List<&2, HTTP.Hdr>:
   pad_hdrs(3000n, Nil{})
 
 # The big-header answer handler.
-def big_h(req: HTTP.Request) -> HTTP.Response:
+def big_h(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      HTTP.Response{200, big_hs(), body}
+      HTTP1.resp(200, big_hs(), body)
 
 # The stream handler that never stops the read.
-def h_all(ev: HTTP.StreamEv) -> HTTP.StreamOut:
+def h_all(ev: HTTP1.H1CliEv) -> HTTP1.H1CliOut:
   match ev:
-    case HTTP.StreamHead{head}:
-      HTTP.StreamContinue{}
-    case HTTP.StreamData{chunk, fin}:
-      HTTP.StreamContinue{}
+    case HTTP1.H1CliHead{head}:
+      HTTP1.H1CliContinue{}
+    case HTTP1.H1CliData{+buf, len, +fin}:
+      HTTP1.H1CliContinue{}
 
 # The stream handler that cancels at the head event.
-def h_cancel(ev: HTTP.StreamEv) -> HTTP.StreamOut:
+def h_cancel(ev: HTTP1.H1CliEv) -> HTTP1.H1CliOut:
   match ev:
-    case HTTP.StreamHead{head}:
-      HTTP.StreamCancel{}
-    case HTTP.StreamData{chunk, fin}:
-      HTTP.StreamCancel{}
+    case HTTP1.H1CliHead{head}:
+      HTTP1.H1CliCancel{}
+    case HTTP1.H1CliData{+buf, len, +fin}:
+      HTTP1.H1CliCancel{}
 
 # Request builders.
 def req(+body: String) -> HTTP.Request:
@@ -201,26 +201,26 @@ def resp_line() -> String:
   HTTP.x_bytes_str(HTTP.x_cat(HTTP.x_rev_push(HTTP.x_str_bytes("\r\n\r\n"), pad(20000n, HTTP.x_rev_push(HTTP.x_str_bytes("x-long: "), HTTP.x_rev_push(HTTP.x_str_bytes("HTTP/1.1 200 OK\r\n"), Nil{}))))))
 
 # Scoring helpers: each matches its own parameter, one marker set each.
-def score_fold(r: Result<&1, &1, U32 & String, HTTP.Response>, +want: String) -> U32:
+def score_fold(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>, +want: String) -> U32:
   match r:
     case Fail{e}:
       0
     case Done{+resp}:
       match resp:
-        case HTTP.Response{+status, +headers, +body}:
+        case HTTP1.H1Resp{+status, +headers, +body}:
           b2u(Bool.and(U32.is_eq(status, 200),
-            U32.is_eq(HTTP.x_eq(body, HTTP.x_str_bytes(want)), 1)))
+            U32.is_eq(HTTP.x_eq(HTTP.x_rope_cat(body), HTTP.x_str_bytes(want)), 1)))
 
 # Case 20: a 500 whose body is empty folds to the answer.
-def score_500(r: Result<&1, &1, U32 & String, HTTP.Response>) -> U32:
+def score_500(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>) -> U32:
   match r:
     case Fail{e}:
       0
     case Done{+resp}:
       match resp:
-        case HTTP.Response{+status, +headers, +body}:
+        case HTTP1.H1Resp{+status, +headers, +body}:
           b2u(Bool.and(U32.is_eq(status, 500),
-            List.is_empty(&2, U32, body)))
+            List.is_empty(&2, U32, HTTP.x_rope_cat(body))))
 
 def score_counts(r: Result<&1, &1, U32 & String, U32 & U32>, +want_t: U32, +want_c: U32) -> U32:
   match r:
@@ -247,7 +247,7 @@ def score_stream_bad(r: Result<&1, &1, U32 & String, U32 & U32>) -> U32:
     case Done{counts}:
       0
 
-def score_err_resp(r: Result<&1, &1, U32 & String, HTTP.Response>, +want: U32) -> U32:
+def score_err_resp(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>, +want: U32) -> U32:
   match r:
     case Fail{e}:
       (code, msg) = e
@@ -255,7 +255,7 @@ def score_err_resp(r: Result<&1, &1, U32 & String, HTTP.Response>, +want: U32) -
     case Done{+resp}:
       0
 
-def score_err_msg(r: Result<&1, &1, U32 & String, HTTP.Response>, +want: U32, +msg: String) -> U32:
+def score_err_msg(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>, +want: U32, +msg: String) -> U32:
   match r:
     case Fail{e}:
       (code, m) = e
@@ -263,17 +263,17 @@ def score_err_msg(r: Result<&1, &1, U32 & String, HTTP.Response>, +want: U32, +m
     case Done{+resp}:
       0
 
-def score_on2(r: Result<&1, &1, U32 & String, List<&2, HTTP.Response>>, +w1: String, +w2: String) -> U32:
+def score_on2(r: Result<&1, &1, U32 & String, List<&2, HTTP1.H1Resp>>, +w1: String, +w2: String) -> U32:
   match r:
     case Fail{e}:
       0
     case Done{+rs}:
       match rs:
-        case HTTP.Response{+s1, +h1, +b1} <> HTTP.Response{+s2, +h2, +b2} <> Nil{}:
+        case HTTP1.H1Resp{+s1, +h1, +b1} <> HTTP1.H1Resp{+s2, +h2, +b2} <> Nil{}:
           b2u(Bool.and(U32.is_eq(s1, 200),
-            Bool.and(U32.is_eq(HTTP.x_eq(b1, HTTP.x_str_bytes(w1)), 1),
+            Bool.and(U32.is_eq(HTTP.x_eq(HTTP.x_rope_cat(b1), HTTP.x_str_bytes(w1)), 1),
               Bool.and(U32.is_eq(s2, 200),
-                U32.is_eq(HTTP.x_eq(b2, HTTP.x_str_bytes(w2)), 1)))))
+                U32.is_eq(HTTP.x_eq(HTTP.x_rope_cat(b2), HTTP.x_str_bytes(w2)), 1)))))
         case _:
           0
 
@@ -423,12 +423,12 @@ def side_line(l: Listener) -> IO(Unit):
 # is the only argument.
 def cli_once_echo(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
+    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
     IO.pure(U32, score_fold(r, "hello"))
 
 def cli_on_fold(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, List<&2, HTTP.Response>> <- HTTP1.client.on("127.0.0.1", port, reqs2("hi-0", "hi-1"))
+    r : Result<&1, &1, U32 & String, List<&2, HTTP1.H1Resp>> <- HTTP1.client.on("127.0.0.1", port, reqs2("hi-0", "hi-1"))
     IO.pure(U32, score_on2(r, "hi-0", "hi-1"))
 
 def cli_stream_counts(port: U32) -> IO(U32):
@@ -453,12 +453,12 @@ def cli_stream_cancel(port: U32) -> IO(U32):
 
 def cli_fold_eof(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
+    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
     IO.pure(U32, score_err_resp(r, 400))
 
 def cli_fold_bad(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
+    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
     IO.pure(U32, score_err_resp(r, 400))
 
 def cli_stream_trail(port: U32) -> IO(U32):
@@ -468,67 +468,67 @@ def cli_stream_trail(port: U32) -> IO(U32):
 
 def cli_on_seed(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, List<&2, HTTP.Response>> <- HTTP1.client.on("127.0.0.1", port, reqs2("hi-0", "hi-1"))
+    r : Result<&1, &1, U32 & String, List<&2, HTTP1.H1Resp>> <- HTTP1.client.on("127.0.0.1", port, reqs2("hi-0", "hi-1"))
     IO.pure(U32, score_on2(r, "hi-0", "hi-1"))
 
 def cli_info_bad(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
+    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
     IO.pure(U32, score_err_msg(r, 400, "bad header"))
 
 # The verified dial refuses the self-signed test cert.
 def cli_secure_refuse(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once_secure("127.0.0.1", port, req("hello"))
+    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once_secure("127.0.0.1", port, req("hello"))
     IO.pure(U32, score_err_resp(r, 614))
 
 # The no-verify TLS entry: one call, the loopback lane.
 def cli_once_insecure(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once_insecure("127.0.0.1", port, req("hello"))
+    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once_insecure("127.0.0.1", port, req("hello"))
     IO.pure(U32, score_fold(r, "hello"))
 
 # The over-long head answers the 413 of the fold's fuel floor, not the
 # memory fault of the deep append (TASK-081 Phase 4).
 def cli_fold_cap(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
+    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
     IO.pure(U32, score_err_resp(r, 413))
 
 # One mark when the answer is the bodiless 204.
-def score_204(r: Result<&1, &1, U32 & String, HTTP.Response>) -> U32:
+def score_204(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>) -> U32:
   match r:
     case Fail{e}:
       0
     case Done{+resp}:
       match resp:
-        case HTTP.Response{+status, +headers, +body}:
+        case HTTP1.H1Resp{+status, +headers, +body}:
           b2u(U32.is_eq(status, 204))
 
 # The reopened window on the fold (TASK-081 Phase 4.5): a valid ~24 KiB
 # answer head parses; a 204 owns no body, so the fold answers at once.
 def cli_fold_reopen(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
+    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
     IO.pure(U32, score_204(r))
 
 # The many-lines head: the tail parse fold answers 8000 lines.
 def cli_fold_many(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
+    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
     IO.pure(U32, score_204(r))
 
 # The per-line gate: one 20 KB line fails closed.
 def cli_fold_line(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
+    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
     IO.pure(U32, score_err_msg(r, 400, "line too long"))
 
 # The big-header answer (TASK-081 Phase 4.6): the render must survive
 # the ~39 KB head the handler answers.
 def cli_once_big_resp(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
+    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
     IO.pure(U32, score_fold(r, "hello"))
 
 # The big-header request: the client's own render must survive the
@@ -538,29 +538,29 @@ def req_big() -> HTTP.Request:
 
 def cli_req_big(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, req_big())
+    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, req_big())
     IO.pure(U32, score_fold(r, "hello"))
 
 # One mark when the answer is 200 with the exact body length.
-def score_200_len(r: Result<&1, &1, U32 & String, HTTP.Response>, +want: U32) -> U32:
+def score_200_len(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>, +want: U32) -> U32:
   match r:
     case Fail{e}:
       0
     case Done{+resp}:
       match resp:
-        case HTTP.Response{+status, +headers, +body}:
-          b2u(Bool.and(U32.is_eq(status, 200), U32.is_eq(HTTP.x_len32(body), want)))
+        case HTTP1.H1Resp{+status, +headers, +body}:
+          b2u(Bool.and(U32.is_eq(status, 200), U32.is_eq(HTTP.x_len32(HTTP.x_rope_cat(body)), want)))
 
 # The 64 KB single chunk through the fold.
 def cli_fold_big_chunk(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
+    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
     IO.pure(U32, score_200_len(r, 65536))
 
 # Case 20: the 500 with the empty body must fold, not starve.
 def cli_fold_500(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
+    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, req("hello"))
     IO.pure(U32, score_500(r))
 
 # The harness: fork the side, hand the client def the port.

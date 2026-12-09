@@ -48,9 +48,9 @@ law h_data_over:
 def h_data_over(over, chunk):
   match over:
     case True{}:
-      HTTP1.H1Respond{HTTP.Response{413, Nil{}, Nil{}}}
+      HTTP1.H1Respond{HTTP1.resp(413, Nil{}, Nil{})}
     case False{}:
-      HTTP1.H1Respond{HTTP.Response{200, Nil{}, chunk}}
+      HTTP1.H1Respond{HTTP1.resp(200, Nil{}, chunk)}
 
 law h_data:
   for cancel: Bool
@@ -73,11 +73,11 @@ def h(ev):
   match ev:
     case HTTP1.H1ReqHead{head}:
       HTTP1.H1Continue{Nil{}}
-    case HTTP1.H1ReqData{+chunk, +fin, rev}:
-      h_data(is_cancel(chunk), over_cap(chunk), chunk)
+    case HTTP1.H1ReqData{+buf, +len, +fin, rev}:
+      h_data(is_cancel(HTTP.x_take32(len, buf)), over_cap(HTTP.x_take32(len, buf)), HTTP.x_take32(len, buf))
 
 law score_echo:
-  for r: Result<&1, &1, (U32 & String), HTTP.Response>
+  for r: Result<&1, &1, (U32 & String), HTTP1.H1Resp>
   U32
 
 def score_echo(r):
@@ -86,11 +86,11 @@ def score_echo(r):
       0
     case Done{resp}:
       match resp:
-        case HTTP.Response{status, headers, body}:
-          b2u(Bool.and(U32.is_eq(status, 200), U32.is_eq(HTTP.x_eq(body, HTTP.x_str_bytes("hi")), 1)))
+        case HTTP1.H1Resp{status, headers, body}:
+          b2u(Bool.and(U32.is_eq(status, 200), U32.is_eq(HTTP.x_eq(HTTP.x_rope_cat(body), HTTP.x_str_bytes("hi")), 1)))
 
 law score_early:
-  for r: Result<&1, &1, (U32 & String), HTTP.Response>
+  for r: Result<&1, &1, (U32 & String), HTTP1.H1Resp>
   U32
 
 def score_early(r):
@@ -99,11 +99,11 @@ def score_early(r):
       0
     case Done{resp}:
       match resp:
-        case HTTP.Response{status, headers, body}:
+        case HTTP1.H1Resp{status, headers, body}:
           b2u(U32.is_eq(status, 413))
 
 law score_cancel:
-  for r: Result<&1, &1, (U32 & String), HTTP.Response>
+  for r: Result<&1, &1, (U32 & String), HTTP1.H1Resp>
   U32
 
 def score_cancel(r):
@@ -119,9 +119,9 @@ law client:
 
 def client(port):
   do IO<U32>:
-    r1 : Result<&1, &1, (U32 & String), HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"POST", "/up", Nil{}, HTTP.x_str_bytes("hi")})
-    r2 : Result<&1, &1, (U32 & String), HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"POST", "/up", Nil{}, HTTP.x_str_bytes("hello")})
-    r3 : Result<&1, &1, (U32 & String), HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"POST", "/up", Nil{}, HTTP.x_str_bytes("cancel")})
+    r1 : Result<&1, &1, (U32 & String), HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"POST", "/up", Nil{}, HTTP.x_str_bytes("hi")})
+    r2 : Result<&1, &1, (U32 & String), HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"POST", "/up", Nil{}, HTTP.x_str_bytes("hello")})
+    r3 : Result<&1, &1, (U32 & String), HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"POST", "/up", Nil{}, HTTP.x_str_bytes("cancel")})
     +total : U32 = (score_echo(r1) * 100 + score_early(r2) * 10 + score_cancel(r3) : U32)
     IO.pure(U32, total)
 

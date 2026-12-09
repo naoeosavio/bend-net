@@ -4,8 +4,8 @@
 #   1. fold_chunk ......... a valid chunked POST on the buffered fold:
 #                          the loop decodes, answers 200 with the body
 #                          echoed, then re-seeds the keep-alive.
-#   2. fold_chunk_413 ..... a chunked body over the 2 MiB cap: the fold
-#                          answers 413 and closes.
+#   2. fold_chunk_413 ..... a body declared over the 128 MiB cap: the fold
+#                          answers 413 at the head and closes.
 #   3. fold_bad_single .... a malformed chunked body: exactly ONE 400,
 #                          then EOF. The machine this loop replaces
 #                          answered 400 twice (the respond ran, then the
@@ -42,10 +42,10 @@ def b2u(b: Bool) -> U32:
       0
 
 # The buffered handler: echoes the folded body.
-def echo(req: HTTP.Request) -> HTTP.Response:
+def echo(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      HTTP.Response{200, Nil{}, body}
+      HTTP1.resp(200, Nil{}, body)
 
 # The stream handler of case 4: the head continues empty, the data
 # chunks push onto the app's own accumulator, the last chunk answers
@@ -54,12 +54,12 @@ def sh_echo(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
   match ev:
     case HTTP1.H1ReqHead{head}:
       HTTP1.H1Continue{Nil{}}
-    case HTTP1.H1ReqData{+chunk, fin, +rev}:
+    case HTTP1.H1ReqData{+buf, len, fin, +rev}:
       match fin:
         case True{}:
-          HTTP1.H1Respond{HTTP.Response{200, Nil{}, HTTP.x_cat(HTTP.x_rev_push(chunk, rev))}}
+          HTTP1.H1Respond{HTTP1.resp(200, Nil{}, HTTP.x_cat(HTTP.x_rev_push(HTTP.x_take32(len, buf), rev)))}
         case False{}:
-          HTTP1.H1Continue{HTTP.x_rev_push(chunk, rev)}
+          HTTP1.H1Continue{HTTP.x_rev_push(HTTP.x_take32(len, buf), rev)}
 
 # The stream handler of case 5: the data event cancels, so the server
 # closes without a response.
@@ -67,7 +67,7 @@ def sh_cancel(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
   match ev:
     case HTTP1.H1ReqHead{head}:
       HTTP1.H1Continue{Nil{}}
-    case HTTP1.H1ReqData{chunk, fin, rev}:
+    case HTTP1.H1ReqData{+buf, len, fin, rev}:
       HTTP1.H1Cancel{}
 
 # The stream handler of case 6: the answer carries a CR/LF inside a
@@ -76,8 +76,8 @@ def sh_bad(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
   match ev:
     case HTTP1.H1ReqHead{head}:
       HTTP1.H1Continue{Nil{}}
-    case HTTP1.H1ReqData{chunk, fin, rev}:
-      HTTP1.H1Respond{HTTP.Response{200, HTTP.Hdr{"x-echo", "v\r\nx-split: 1"} <> Nil{}, Nil{}}}
+    case HTTP1.H1ReqData{+buf, len, fin, rev}:
+      HTTP1.H1Respond{HTTP1.resp(200, HTTP.Hdr{"x-echo", "v\r\nx-split: 1"} <> Nil{}, Nil{})}
 
 # Request texts.
 def req_chunked() -> String:
@@ -95,8 +95,7 @@ def filler(n: U32) -> String:
   HTTP.x_bytes_str(filler.go(n, Nil{}))
 
 def req_over() -> String:
-  "POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n200001\r\n"
-    ++ filler(2097153) ++ "\r\n0\r\n\r\n"
+  "POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 134217729\r\nConnection: close\r\n\r\n"
 
 def req_bad() -> String:
   "POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\nzz\r\nAB"

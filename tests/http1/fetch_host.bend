@@ -62,12 +62,12 @@ def host_of(hs, dflt):
 
 law host_body:
   for req: HTTP.Request
-  HTTP.Response
+  HTTP1.H1Resp
 
 def host_body(req):
   match req:
     case HTTP.Request{method, path, headers, body}:
-      HTTP.Response{200, Nil{}, HTTP.x_utf8_encode(host_of(headers, ""))}
+      HTTP1.resp(200, Nil{}, HTTP.x_utf8_encode(host_of(headers, "")))
 
 law listen_retry:
   for port: U32

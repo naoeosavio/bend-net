@@ -37,10 +37,10 @@ def b2u(b: Bool) -> U32:
     case False{}:
       0
 
-def echo(req: HTTP.Request) -> HTTP.Response:
+def echo(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{method, path, headers, body}:
-      HTTP.Response{200, Nil{}, body}
+      HTTP1.resp(200, Nil{}, body)
 
 # The head filler of the oversized case: one long header field, no blank
 # line until the end. @unsafe for the same reason the chunk test's filler
@@ -140,8 +140,8 @@ def sh(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
   match ev:
     case HTTP1.H1ReqHead{head}:
       HTTP1.H1Continue{Nil{}}
-    case HTTP1.H1ReqData{chunk, fin, rev}:
-      HTTP1.H1Continue{HTTP.x_rev_push(chunk, rev)}
+    case HTTP1.H1ReqData{+buf, len, fin, rev}:
+      HTTP1.H1Continue{HTTP.x_rev_push(HTTP.x_take32(len, buf), rev)}
 
 def server_side(l: Listener) -> IO(Unit):
   HTTP1.server.on(~echo, l)
@@ -213,11 +213,11 @@ def req_big_cl() -> String:
 def req_big_chunk() -> String:
   "POST /a HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n100000001\r\nA\r\n0\r\n\r\n"
 
-def body_service(req: HTTP.Request) -> HTTP.Response:
-  HTTP.Response{200, Nil{}, HTTP.x_str_bytes("abc")}
+def body_service(req: HTTP.Request) -> HTTP1.H1Resp:
+  HTTP1.resp(200, Nil{}, HTTP.x_str_bytes("abc"))
 
-def upgrade_service(req: HTTP.Request) -> HTTP.Response:
-  HTTP.Response{101, [HTTP.Hdr{"upgrade", "websocket"},
+def upgrade_service(req: HTTP.Request) -> HTTP1.H1Resp:
+  HTTP1.H1Resp{101, [HTTP.Hdr{"upgrade", "websocket"},
     HTTP.Hdr{"connection", "upgrade"}], Nil{}}
 
 def body_side(l: Listener) -> IO(Unit):
@@ -286,15 +286,15 @@ def run_upgrade(+port: U32, +req: String, +want: String) -> IO(U32):
     b : Listener & U32 <- listen_any(8n, port)
     run_upgrade.go(b, req, want)
 
-def resp_ok.go(rs: List<&2, HTTP.Response>, acc: U32) -> U32:
+def resp_ok.go(rs: List<&2, HTTP1.H1Resp>, acc: U32) -> U32:
   match rs:
     case Nil{}:
       acc
-    case HTTP.Response{status, headers, body} <> t:
+    case HTTP1.H1Resp{status, headers, body} <> t:
       +n = Bool.pick(U32, U32.is_eq(status, 200), 1, 0)
       resp_ok.go(t, (acc + n : U32))
 
-def resp_ok(rs: Result<&1, &1, U32 & String, List<&2, HTTP.Response>>) -> U32:
+def resp_ok(rs: Result<&1, &1, U32 & String, List<&2, HTTP1.H1Resp>>) -> U32:
   match rs:
     case Fail{e}:
       0
@@ -307,7 +307,7 @@ def run_batch.go(b: Listener & U32) -> IO(U32):
   do IO<U32>:
     chan : Chan(Unit) <- IO.fork(Unit, server_side(l))
     conn : Result<&1, &1, U32 & String, Socket> <- TCP.connect("127.0.0.1", pp)
-    rs : Result<&1, &1, U32 & String, List<&2, HTTP.Response>> <-
+    rs : Result<&1, &1, U32 & String, List<&2, HTTP1.H1Resp>> <-
       HTTP1.client.on.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close,
         conn, "localhost", pp,
         [HTTP.Request{"GET", "/a", Nil{}, HTTP.x_str_bytes("abc")},

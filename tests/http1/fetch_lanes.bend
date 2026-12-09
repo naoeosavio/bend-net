@@ -47,14 +47,14 @@ def weigh(is_ok: Bool, +weight: U32) -> U32:
 
 # The fetch lanes send GET with an empty body, so the peer answers hello.
 # The request lanes send hello, so the peer echoes it.
-def answer(+body: List<&2, U32>, is_empty: Bool) -> HTTP.Response:
+def answer(+body: List<&2, U32>, is_empty: Bool) -> HTTP1.H1Resp:
   match is_empty:
     case True{}:
-      HTTP.Response{200, Nil{}, HTTP.x_str_bytes("hello")}
+      HTTP1.resp(200, Nil{}, HTTP.x_str_bytes("hello"))
     case False{}:
-      HTTP.Response{200, Nil{}, body}
+      HTTP1.resp(200, Nil{}, body)
 
-def echo(req: HTTP.Request) -> HTTP.Response:
+def echo(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
       answer(body, List.is_empty(&2, U32, body))

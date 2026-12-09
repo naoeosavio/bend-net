@@ -79,36 +79,36 @@ def hit_101_rest(r: Result<&1, &1, U32 & String, String>, +want: String) -> U32 
 # Cases 1, 3 and 6 handler: answers the upgrade 101. Case 3 never calls
 # it (the 431 refuses first) and case 6 never calls it either (the chunk
 # grammar refuses the trailing byte first).
-def up_h(req: HTTP.Request) -> HTTP.Response:
+def up_h(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}
+      HTTP1.resp(101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{})
 
 # Case 2 handler: never upgrades, so every answer rejoins the keep-alive
 # loop.
-def refuse_h(req: HTTP.Request) -> HTTP.Response:
+def refuse_h(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      HTTP.Response{200, Nil{}, Nil{}}
+      HTTP1.resp(200, Nil{}, Nil{})
 
 # Case 4 handler: the response-splitting shape inside a 101 header value.
-def bad_h(req: HTTP.Request) -> HTTP.Response:
+def bad_h(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      HTTP.Response{101, [HTTP.Hdr{"x-echo", "v\r\nx-split: 1"}], Nil{}}
+      HTTP1.resp(101, [HTTP.Hdr{"x-echo", "v\r\nx-split: 1"}], Nil{})
 
 # Case 5's answer on the decoded body check, one def so the match
 # scrutinizes a parameter, not a computed value.
-def up_chunk_ok(ok: Bool) -> HTTP.Response:
+def up_chunk_ok(ok: Bool) -> HTTP1.H1Resp:
   match ok:
     case True{}:
-      HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}
+      HTTP1.resp(101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{})
     case False{}:
-      HTTP.Response{500, Nil{}, Nil{}}
+      HTTP1.resp(500, Nil{}, Nil{})
 
 # Case 5 handler: 101 only on the exact decoded body, so the answer pins
 # the chunked decode through the whole ladder.
-def up_chunk_h(req: HTTP.Request) -> HTTP.Response:
+def up_chunk_h(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
       up_chunk_ok(String.eq(HTTP.x_bytes_str(body), "Wikipedia"))
@@ -164,7 +164,7 @@ def req_big_head() -> String:
 
 # Server sides: accept here, then the entry under test. The wsm-shape side
 # makes the exact call the wsm lane makes.
-def wsm_conn(~B: HTTP.Request -> HTTP.Response, ~K: Socket -> List<&2, U32> -> IO(Unit), m: Listener & Result<&1, &1, U32 & String, Socket>) -> IO(Unit):
+def wsm_conn(~B: HTTP.Request -> HTTP1.H1Resp, ~K: Socket -> List<&2, U32> -> IO(Unit), m: Listener & Result<&1, &1, U32 & String, Socket>) -> IO(Unit):
   (l, r) = m
   match r:
     case Fail{e}:
@@ -172,7 +172,7 @@ def wsm_conn(~B: HTTP.Request -> HTTP.Response, ~K: Socket -> List<&2, U32> -> I
     case Done{sock}:
       HTTP1.server.open.start(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~B, ~K, sock)
 
-def wsm_side(~B: HTTP.Request -> HTTP.Response, ~K: Socket -> List<&2, U32> -> IO(Unit), l: Listener) -> IO(Unit):
+def wsm_side(~B: HTTP.Request -> HTTP1.H1Resp, ~K: Socket -> List<&2, U32> -> IO(Unit), l: Listener) -> IO(Unit):
   do IO<Unit>:
     m : Listener & Result<&1, &1, U32 & String, Socket> <- TCP.accept(l)
     x : Unit <- wsm_conn(~B, ~K, m)

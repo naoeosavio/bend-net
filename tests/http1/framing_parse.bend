@@ -53,7 +53,7 @@ def head_len_ok() -> U32:
     "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n"))
 
 def step(s: String) -> HTTP.ChunkSt & HTTP.UnitOut:
-  HTTP1.x_h1.chunk_step(HTTP1.x_h1.chunk_init(), HTTP.x_str_bytes(s))
+  HTTP1.x_h1.chunk_unit(HTTP1.x_h1.chunk_step(HTTP1.x_h1.chunk_init(), HTTP.x_str_bytes(s)))
 
 def main() -> IO(U32):
   do IO<U32>:

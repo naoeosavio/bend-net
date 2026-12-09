@@ -155,7 +155,7 @@ def cli_echofy(sock: Socket, +acc: U32) -> IO(U32):
     sent : Socket & Result<&1, &1, U32 & String, Unit> <- TCP.send_bytes(sock, [7])
     cli_echo_sent(sent, acc)
 
-def cli_score(out: Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>>) -> IO(U32):
+def cli_score(out: Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>>) -> IO(U32):
   (s2, r2) = out
   match r2:
     case Fail{e}:
@@ -165,7 +165,7 @@ def cli_score(out: Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2
     case Done{pr}:
       (resp, rest) = pr
       match resp:
-        case HTTP.Response{+status, +headers, +body}:
+        case HTTP1.H1Resp{+status, +headers, +body}:
           +acc : U32 = (b2u(U32.is_eq(status, 101)) + HTTP.x_eq(rest, frame_want()) : U32)
           cli_echofy(s2, acc)
 
@@ -175,7 +175,7 @@ def cli_round(conn: Result<&1, &1, U32 & String, Socket>, +port: U32) -> IO(U32)
       IO.pure(U32, 0)
     case Done{sock}:
       do IO<U32>:
-        out : Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>> <- HTTP1.client.open.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, sock, "127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
+        out : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, sock, "127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
         cli_score(out)
 
 # The peer echoes the one post-handshake byte, proving the socket the
@@ -293,7 +293,7 @@ def run_open(b: Listener & U32) -> IO(U32):
     conn : Result<&1, &1, U32 & String, Socket> <- TCP.connect("127.0.0.1", port)
     cli_round(conn, port)
 
-def cli_reject(out: Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>>) -> IO(U32):
+def cli_reject(out: Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>>) -> IO(U32):
   (s2, r2) = out
   match r2:
     case Fail{e}:
@@ -313,7 +313,7 @@ def cli_round_reject(conn: Result<&1, &1, U32 & String, Socket>, +port: U32) -> 
       IO.pure(U32, 0)
     case Done{sock}:
       do IO<U32>:
-        out : Socket & Result<&1, &1, U32 & String, HTTP.Response & List<&2, U32>> <- HTTP1.client.open.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, sock, "127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
+        out : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open.exch(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, sock, "127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
         cli_reject(out)
 
 def peer_denied(sent: Socket & Result<&1, &1, U32 & String, Unit>) -> IO(U32):
@@ -364,7 +364,7 @@ def peer_side_blob(l: Listener, +blob: List<&2, U32>) -> IO(U32):
 def peer_side_big(l: Listener) -> IO(U32):
   peer_side_blob(l, big_head())
 
-def cli_cap(r: Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>>) -> IO(U32):
+def cli_cap(r: Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>>) -> IO(U32):
   match r:
     case Fail{e}:
       (code, msg) = e
@@ -379,19 +379,19 @@ def run_cap(b: Listener & U32) -> IO(U32):
   (l, +port) = b
   do IO<U32>:
     c : Chan(U32) <- IO.fork(U32, peer_side_big(l))
-    r : Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>> <- HTTP1.client.open("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
+    r : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
     cli_cap(r)
 
 # The bare vector's Done path: the canned 101 peer, the triple scored
 # (101, rest, echo) through the dialed entry.
-def vec_score(r: Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>>) -> IO(U32):
+def vec_score(r: Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>>) -> IO(U32):
   match r:
     case Fail{e}:
       IO.pure(U32, 0)
     case Done{pr}:
       (s, resp, rest) = pr
       match resp:
-        case HTTP.Response{+status, +headers, +body}:
+        case HTTP1.H1Resp{+status, +headers, +body}:
           +acc : U32 = (b2u(U32.is_eq(status, 101)) + HTTP.x_eq(rest, frame_want()) : U32)
           cli_echofy(s, acc)
 
@@ -399,15 +399,15 @@ def run_vec_plain(b: Listener & U32) -> IO(U32):
   (l, +port) = b
   do IO<U32>:
     c : Chan(U32) <- IO.fork(U32, peer_side(l))
-    r : Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>> <- HTTP1.client.open("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
+    r : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
     vec_score(r)
 
 # The TLS open server for the vector twins: the handler answers the
 # upgrade 101, the ~K echoes the rest through the lent TLS handle.
-def up_h(req: HTTP.Request) -> HTTP.Response:
+def up_h(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}
+      HTTP1.resp(101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{})
 
 def tls_k_fin(sent: Socket & Result<&1, &1, U32 & String, Unit>) -> IO(Unit):
   (s3, _sr) = sent
@@ -470,14 +470,14 @@ def tls_echofy(sock: Socket, +acc: U32) -> IO(U32):
 
 # The insecure vector: the same 101 + rest + echo through the TLS dial
 # without chain verify, against the module's own secure open server.
-def vec_tls_score(r: Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>>) -> IO(U32):
+def vec_tls_score(r: Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>>) -> IO(U32):
   match r:
     case Fail{e}:
       IO.pure(U32, 0)
     case Done{pr}:
       (s, resp, rest) = pr
       match resp:
-        case HTTP.Response{+status, +headers, +body}:
+        case HTTP1.H1Resp{+status, +headers, +body}:
           +acc : U32 = (b2u(U32.is_eq(status, 101)) + HTTP.x_eq(rest, frame_want()) : U32)
           tls_echofy(s, acc)
 
@@ -485,12 +485,12 @@ def run_vec_insecure(b: Listener & U32) -> IO(U32):
   (l, +port) = b
   do IO<U32>:
     c : Chan(Unit) <- IO.fork(Unit, side_vec_tls(l))
-    r : Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>> <- HTTP1.client.open_insecure("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
+    r : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open_insecure("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
     vec_tls_score(r)
 
 # The verified twin refuses the self-signed test cert with 614, before
 # any byte leaves the dial.
-def vec_refuse(r: Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>>) -> IO(U32):
+def vec_refuse(r: Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>>) -> IO(U32):
   match r:
     case Fail{e}:
       (code, msg) = e
@@ -505,12 +505,12 @@ def run_vec_refuse(b: Listener & U32) -> IO(U32):
   (l, +port) = b
   do IO<U32>:
     c : Chan(Unit) <- IO.fork(Unit, side_vec_tls(l))
-    r : Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>> <- HTTP1.client.open_secure("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
+    r : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open_secure("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
     vec_refuse(r)
 
 # The three budget cases (TASK-081 Phase 4.5), all through the bare
 # vector: the reopened window, the many-lines fold, the line gate.
-def vec_fail(r: Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>>, +want: U32) -> IO(U32):
+def vec_fail(r: Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>>, +want: U32) -> IO(U32):
   match r:
     case Fail{e}:
       (code, msg) = e
@@ -525,21 +525,21 @@ def run_vec_reopen(b: Listener & U32) -> IO(U32):
   (l, +port) = b
   do IO<U32>:
     c : Chan(U32) <- IO.fork(U32, peer_side_blob(l, reopen_head()))
-    r : Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>> <- HTTP1.client.open("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
+    r : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
     vec_score(r)
 
 def run_vec_many(b: Listener & U32) -> IO(U32):
   (l, +port) = b
   do IO<U32>:
     c : Chan(U32) <- IO.fork(U32, peer_side_blob(l, many_head()))
-    r : Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>> <- HTTP1.client.open("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
+    r : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
     vec_score(r)
 
 def run_vec_line(b: Listener & U32) -> IO(U32):
   (l, +port) = b
   do IO<U32>:
     c : Chan(U32) <- IO.fork(U32, peer_side_blob(l, line_head()))
-    r : Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>> <- HTTP1.client.open("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
+    r : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
     vec_fail(r, 400)
 
 law listen_retry:

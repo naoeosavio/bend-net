@@ -192,9 +192,9 @@ def case_head(b: Listener & U32) -> IO(U32):
   (l, port) = b
   do IO<U32>:
     chan : Chan(U32) <- IO.fork(U32, srv_side(l, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n"))
-    rr : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"HEAD", "/", Nil{}, Nil{}})
+    rr : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"HEAD", "/", Nil{}, Nil{}})
     x : U32 <- IO.join(U32, chan)
-    IO.pure(U32, text_is(HTTP.x_resp_text(rr), ""))
+    IO.pure(U32, text_is(HTTP1.x_h1.resp_text(rr), ""))
 
 # Case 8: both framings on one head. Transfer-Encoding wins (RFC 9112
 # section 6.3: a sender must not send both, and a recipient that sees both

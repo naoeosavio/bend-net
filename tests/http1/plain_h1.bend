@@ -19,10 +19,10 @@ def b2u(b: Bool) -> U32:
     case False{}:
       0
 
-def hello_service(req: HTTP.Request) -> HTTP.Response:
+def hello_service(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{method, path, headers, body}:
-      HTTP.Response{200, Nil{}, HTTP.x_str_bytes("hello")}
+      HTTP1.resp(200, Nil{}, HTTP.x_str_bytes("hello"))
 
 def text_ok(r: Result<&1, &1, U32 & String, String>) -> U32:
   match r:
@@ -54,9 +54,9 @@ def dial(+host: String, port: U32) -> IO(Result<&1, &1, U32 & String, Socket>):
 def client_text(+port: U32) -> IO(U32):
   do IO<U32>:
     conn : Result<&1, &1, U32 & String, Socket> <- dial("localhost", port)
-    rr : Result<&1, &1, U32 & String, HTTP.Response> <-
+    rr : Result<&1, &1, U32 & String, HTTP1.H1Resp> <-
       HTTP1.client.once.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, conn, "localhost", port, HTTP.Request{"GET", "/hello", Nil{}, Nil{}})
-    IO.pure(U32, text_ok(HTTP.x_resp_text(rr)))
+    IO.pure(U32, text_ok(HTTP1.x_h1.resp_text(rr)))
 
 def client_bytes(port: U32) -> IO(U32):
   do IO<U32>:
@@ -67,15 +67,15 @@ def client_bytes(port: U32) -> IO(U32):
 def client_post(+port: U32) -> IO(U32):
   do IO<U32>:
     conn : Result<&1, &1, U32 & String, Socket> <- dial("localhost", port)
-    rr : Result<&1, &1, U32 & String, HTTP.Response> <-
+    rr : Result<&1, &1, U32 & String, HTTP1.H1Resp> <-
       HTTP1.client.once.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, conn, "localhost", port, HTTP.Request{"POST", "/hello", Nil{}, HTTP.x_str_bytes("hi")})
-    IO.pure(U32, text_ok(HTTP.x_resp_text(rr)))
+    IO.pure(U32, text_ok(HTTP1.x_h1.resp_text(rr)))
 
 def client_post_bytes(port: U32) -> IO(U32):
   do IO<U32>:
-    rr : Result<&1, &1, U32 & String, HTTP.Response> <-
+    rr : Result<&1, &1, U32 & String, HTTP1.H1Resp> <-
       HTTP1.client.once("127.0.0.1", port, HTTP.Request{"POST", "/hello", Nil{}, HTTP.x_str_bytes("hi")})
-    IO.pure(U32, bytes_ok(HTTP.x_resp_raw(rr)))
+    IO.pure(U32, bytes_ok(HTTP1.x_h1.resp_raw(rr)))
 
 law plain_side:
   for l: Listener

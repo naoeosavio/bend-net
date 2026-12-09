@@ -24,24 +24,24 @@ def b2u(b: Bool) -> U32:
       0
 
 # Handler: a non-200 head cancels (so an interim head cannot pass).
-def h_status(ok: Bool) -> HTTP.StreamOut:
+def h_status(ok: Bool) -> HTTP1.H1CliOut:
   match ok:
     case True{}:
-      HTTP.StreamContinue{}
+      HTTP1.H1CliContinue{}
     case False{}:
-      HTTP.StreamCancel{}
+      HTTP1.H1CliCancel{}
 
 def head_ok(+hd: HTTP.Head) -> Bool:
   match hd:
     case HTTP.Head{status, headers}:
       U32.is_eq(status, 200)
 
-def h(ev: HTTP.StreamEv) -> HTTP.StreamOut:
+def h(ev: HTTP1.H1CliEv) -> HTTP1.H1CliOut:
   match ev:
-    case HTTP.StreamHead{head}:
+    case HTTP1.H1CliHead{head}:
       h_status(head_ok(head))
-    case HTTP.StreamData{chunk, fin}:
-      HTTP.StreamContinue{}
+    case HTTP1.H1CliData{+buf, len, +fin}:
+      HTTP1.H1CliContinue{}
 
 def score(r: Result<&1, &1, (U32 & String), (U32 & U32)>) -> U32:
   match r:

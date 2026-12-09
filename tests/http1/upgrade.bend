@@ -29,10 +29,10 @@ def b2u(b: Bool) -> U32:
 def up_hs() -> List<&2, HTTP.Hdr>:
   [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ=="}, HTTP.Hdr{"Sec-WebSocket-Version", "13"}]
 
-def up_h(req: HTTP.Request) -> HTTP.Response:
+def up_h(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}
+      HTTP1.resp(101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{})
 
 def up_k_done(sent: Socket & Result<&1, &1, U32 & String, Unit>) -> IO(Unit):
   (s2, r2) = sent
@@ -114,20 +114,20 @@ def cli_up_rest(sock: Socket, +rest: List<&2, U32>, +acc: U32) -> IO(U32):
     case h <> t:
       cli_greet_byte(sock, rest, acc)
 
-def cli_up(r: Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>>) -> IO(U32):
+def cli_up(r: Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>>) -> IO(U32):
   match r:
     case Fail{e}:
       IO.pure(U32, 0)
     case Done{t}:
       (sock, resp, rest) = t
       match resp:
-        case HTTP.Response{+status, +headers, +body}:
+        case HTTP1.H1Resp{+status, +headers, +body}:
           +acc : U32 = b2u(U32.is_eq(status, 101))
           cli_up_rest(sock, rest, acc)
 
 def cli_round(+port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>> <- HTTP1.client.open_insecure("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
+    r : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open_insecure("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
     cli_up(r)
 
 def up_side(l: Listener) -> IO(U32):
@@ -141,22 +141,22 @@ def run_up(b: Listener & U32) -> IO(U32):
     c : Chan(U32) <- IO.fork(U32, up_side(l))
     cli_round(port)
 
-def ok_h(req: HTTP.Request) -> HTTP.Response:
+def ok_h(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      HTTP.Response{200, Nil{}, Nil{}}
+      HTTP1.resp(200, Nil{}, Nil{})
 
 # Unreached on the deny lane (anything else answers, never ~K): shut it.
 def never_k(sock: Socket, rest: List<&2, U32>) -> IO(Unit):
   TLS.tls_close(sock)
 
-def cli_deny_done(t: Socket & HTTP.Response & List<&2, U32>) -> IO(U32):
+def cli_deny_done(t: Socket & HTTP1.H1Resp & List<&2, U32>) -> IO(U32):
   (sock, resp, rest) = t
   do IO<U32>:
     x : Unit <- TLS.tls_close(sock)
     IO.pure(U32, 0)
 
-def cli_deny(r: Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>>) -> IO(U32):
+def cli_deny(r: Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>>) -> IO(U32):
   match r:
     case Fail{e}:
       (code, msg) = e
@@ -166,7 +166,7 @@ def cli_deny(r: Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U
 
 def cli_round_deny(+port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>> <- HTTP1.client.open_insecure("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
+    r : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open_insecure("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
     cli_deny(r)
 
 def deny_side(l: Listener) -> IO(U32):
@@ -182,7 +182,7 @@ def run_deny(b: Listener & U32) -> IO(U32):
     +b2 : U32 <- cli_round_deny(port)
     IO.pure(U32, (a + b2 : U32))
 
-def cli_rewrap_got(r: Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>>) -> IO(U32):
+def cli_rewrap_got(r: Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>>) -> IO(U32):
   match r:
     case Fail{e}:
       (code, msg) = e
@@ -199,7 +199,7 @@ def cli_rewrap(conn: Result<&1, &1, U32 & String, Socket>) -> IO(U32):
       IO.pure(U32, 0)
     case Done{sock}:
       do IO<U32>:
-        r : Result<&1, &1, U32 & String, Socket & HTTP.Response & List<&2, U32>> <- HTTP1.client.open.rewrap(~Socket.close, (sock, Fail{(502, "t")}))
+        r : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open.rewrap(~Socket.close, (sock, Fail{(502, "t")}))
         cli_rewrap_got(r)
 
 def peer_eof_got(got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>) -> IO(U32):

@@ -89,21 +89,21 @@ def srv_side(l: Listener) -> IO(Unit):
     srv_conn(m)
 
 # The stream handler that never stops the read.
-def h_all(ev: HTTP.StreamEv) -> HTTP.StreamOut:
+def h_all(ev: HTTP1.H1CliEv) -> HTTP1.H1CliOut:
   match ev:
-    case HTTP.StreamHead{head}:
-      HTTP.StreamContinue{}
-    case HTTP.StreamData{chunk, fin}:
-      HTTP.StreamContinue{}
+    case HTTP1.H1CliHead{head}:
+      HTTP1.H1CliContinue{}
+    case HTTP1.H1CliData{+buf, len, +fin}:
+      HTTP1.H1CliContinue{}
 
-def score_resp(r: Result<&1, &1, U32 & String, HTTP.Response>) -> U32:
+def score_resp(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>) -> U32:
   match r:
     case Fail{e}:
       0
     case Done{+resp}:
       match resp:
-        case HTTP.Response{+status, +headers, +body}:
-          b2u(Bool.and(U32.is_eq(status, 200), U32.is_eq(HTTP.x_eq(body, HTTP.x_str_bytes("1")), 1)))
+        case HTTP1.H1Resp{+status, +headers, +body}:
+          b2u(Bool.and(U32.is_eq(status, 200), U32.is_eq(HTTP.x_eq(HTTP.x_rope_cat(body), HTTP.x_str_bytes("1")), 1)))
 
 def score_counts(r: Result<&1, &1, U32 & String, U32 & U32>, +want_t: U32, +want_c: U32) -> U32:
   match r:
@@ -116,7 +116,7 @@ def score_counts(r: Result<&1, &1, U32 & String, U32 & U32>, +want_t: U32, +want
 
 def cli_once(+port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"GET", "/echo", Nil{}, Nil{}})
+    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"GET", "/echo", Nil{}, Nil{}})
     IO.pure(U32, score_resp(r))
 
 def cli_stream(+port: U32) -> IO(U32):
