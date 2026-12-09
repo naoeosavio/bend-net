@@ -598,6 +598,59 @@ type SrvOut is Data:
   RespondEarly{resp: Response}
   Cancel{}
 
+# A view of bytes: `buf` plus how many of its cells are valid. `len` 0
+# means "the whole buffer" (the sentinel keeps a whole-buffer fragment
+# from walking itself to be measured). A rope is a list of views: the
+# lanes can hand a body over without flattening it, and a caller that
+# only needs the size never touches a byte.
+type Bytes is Data:
+  Bytes{buf: List<&2, U32>, len: U32, whole: Bool}
+
+def x_rope_len.go(+rope: List<&2, Bytes>, acc: U32) -> U32:
+  match rope:
+    case Nil{}:
+      acc
+    case b <> t:
+      match b:
+        case Bytes{buf, len, whole}:
+          x_rope_len.go(t, (acc + len : U32))
+
+def x_rope_len(+rope: List<&2, Bytes>) -> U32:
+  x_rope_len.go(rope, 0)
+
+def x_rope_cat.go(+rope: List<&2, Bytes>, acc: List<&2, U32>) -> List<&2, U32>:
+  match rope:
+    case Nil{}:
+      acc
+    case b <> t:
+      match b:
+        case Bytes{buf, len, whole}:
+          match whole:
+            case True{}:
+              x_rope_cat.go(t, List.append(&2, U32, buf, acc))
+            case False{}:
+              x_rope_cat.go(t, List.append(&2, U32, x_take32(len, buf), acc))
+
+def x_rope_cat(+rope: List<&2, Bytes>) -> List<&2, U32>:
+  x_rope_cat.go(rope, Nil{})
+
+def x_rope_of.go(+frags: List<&2, List<&2, U32>>, acc: List<&2, Bytes>) -> List<&2, Bytes>:
+  match frags:
+    case Nil{}:
+      acc
+    case f <> t:
+      x_rope_of.go(t, Bytes{f, x_len32(f), True{}} <> acc)
+
+def x_rope_of.rev(+frags: List<&2, List<&2, U32>>, acc: List<&2, List<&2, U32>>) -> List<&2, List<&2, U32>>:
+  match frags:
+    case Nil{}:
+      acc
+    case f <> t:
+      x_rope_of.rev(t, f <> acc)
+
+def x_rope_of(+frags: List<&2, List<&2, U32>>) -> List<&2, Bytes>:
+  x_rope_of.go(x_rope_of.rev(frags, Nil{}), Nil{})
+
 # State of the H1 chunked decoder. The design note lives with the step
 # that resumes from it (x_h1.chunk_* in the H1 module).
 type ChunkSt is Data:
