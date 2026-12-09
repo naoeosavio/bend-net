@@ -35,24 +35,24 @@ def site_index_body() -> List<&2, U32>:
 def site_css_body() -> List<&2, U32>:
   HTTP.x_str_bytes("body { font-family: monospace; }\n")
 
-def site_ans.css(+path: String, is_css: Bool) -> HTTP.Response:
+def site_ans.css(+path: String, is_css: Bool) -> HTTP1.H1Resp:
   match is_css:
     case True{}:
-      HTTP.Response{200, site_headers("style.css"), site_css_body()}
+      HTTP1.resp(200, site_headers("style.css"), site_css_body())
     case False{}:
-      HTTP.Response{404, site_error_headers(), site_error_body()}
+      HTTP1.resp(404, site_error_headers(), site_error_body())
 
-def site_ans.root(+path: String, is_root: Bool) -> HTTP.Response:
+def site_ans.root(+path: String, is_root: Bool) -> HTTP1.H1Resp:
   match is_root:
     case True{}:
-      HTTP.Response{200, site_headers("index.html"), site_index_body()}
+      HTTP1.resp(200, site_headers("index.html"), site_index_body())
     case False{}:
       site_ans.css(path, String.eq(path, "/style.css"))
 
-def site_ans(+path: String) -> HTTP.Response:
+def site_ans(+path: String) -> HTTP1.H1Resp:
   site_ans.root(path, String.eq(path, "/"))
 
-def site_handler(req: HTTP.Request) -> HTTP.Response:
+def site_handler(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{method, +path, headers, body}:
       site_ans(path)

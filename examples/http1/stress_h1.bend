@@ -51,13 +51,13 @@ def is_known.b(+m: String) -> Bool:
 def is_known(+m: String) -> Bool:
   Bool.or(is_known.a(m), is_known.b(m))
 
-def h_up() -> HTTP.Response:
-  HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}
+def h_up() -> HTTP1.H1Resp:
+  HTTP1.resp(101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{})
 
-def h_go(echo: Bool, up: Bool, refuse: Bool, split: Bool, force: Bool, +body: List<&2, U32>) -> HTTP.Response:
+def h_go(echo: Bool, up: Bool, refuse: Bool, split: Bool, force: Bool, +body: List<&2, U32>) -> HTTP1.H1Resp:
   match echo:
     case True{}:
-      HTTP.Response{200, Nil{}, body}
+      HTTP1.resp(200, Nil{}, body)
     case False{}:
       match up:
         case True{}:
@@ -65,67 +65,67 @@ def h_go(echo: Bool, up: Bool, refuse: Bool, split: Bool, force: Bool, +body: Li
         case False{}:
           match refuse:
             case True{}:
-              HTTP.Response{200, Nil{}, Nil{}}
+              HTTP1.resp(200, Nil{}, Nil{})
             case False{}:
               match split:
                 case True{}:
-                  HTTP.Response{101, [HTTP.Hdr{"x-echo", "v\r\nx-split: 1"}], Nil{}}
+                  HTTP1.resp(101, [HTTP.Hdr{"x-echo", "v\r\nx-split: 1"}], Nil{})
                 case False{}:
                   match force:
                     case True{}:
-                      HTTP.Response{200, [HTTP.Hdr{"connection", "close"}], Nil{}}
+                      HTTP1.resp(200, [HTTP.Hdr{"connection", "close"}], Nil{})
                     case False{}:
-                      HTTP.Response{404, Nil{}, Nil{}}
+                      HTTP1.resp(404, Nil{}, Nil{})
 
-def h_method.is_head(+body: List<&2, U32>, is_head: Bool) -> HTTP.Response:
+def h_method.is_head(+body: List<&2, U32>, is_head: Bool) -> HTTP1.H1Resp:
   match is_head:
     case True{}:
-      HTTP.Response{200, Nil{}, Nil{}}
+      HTTP1.resp(200, Nil{}, Nil{})
     case False{}:
       h_go(True{}, False{}, False{}, False{}, False{}, body)
 
-def h_method(+method: String, +path: String, +body: List<&2, U32>) -> HTTP.Response:
+def h_method(+method: String, +path: String, +body: List<&2, U32>) -> HTTP1.H1Resp:
   h_method.is_head(body, String.eq(method, "HEAD"))
 
-def h_star(is_options: Bool) -> HTTP.Response:
+def h_star(is_options: Bool) -> HTTP1.H1Resp:
   match is_options:
     case True{}:
-      HTTP.Response{200, Nil{}, Nil{}}
+      HTTP1.resp(200, Nil{}, Nil{})
     case False{}:
-      HTTP.Response{400, Nil{}, Nil{}}
+      HTTP1.resp(400, Nil{}, Nil{})
 
-def h_known.after_echo(+method: String, +path: String, +body: List<&2, U32>, is_echo: Bool) -> HTTP.Response:
+def h_known.after_echo(+method: String, +path: String, +body: List<&2, U32>, is_echo: Bool) -> HTTP1.H1Resp:
   match is_echo:
     case True{}:
       h_method(method, path, body)
     case False{}:
       h_go(False{}, Bool.and(String.eq(method, "GET"), String.eq(path, "/up")), String.eq(path, "/refuse"), String.eq(path, "/split"), String.eq(path, "/force-close"), body)
 
-def h_known.after_connect(+method: String, +path: String, +body: List<&2, U32>, is_connect: Bool) -> HTTP.Response:
+def h_known.after_connect(+method: String, +path: String, +body: List<&2, U32>, is_connect: Bool) -> HTTP1.H1Resp:
   match is_connect:
     case True{}:
-      HTTP.Response{200, Nil{}, Nil{}}
+      HTTP1.resp(200, Nil{}, Nil{})
     case False{}:
       h_known.after_echo(method, path, body, String.eq(path, "/echo"))
 
-def h_known.after_star(+method: String, +path: String, +body: List<&2, U32>, is_star: Bool) -> HTTP.Response:
+def h_known.after_star(+method: String, +path: String, +body: List<&2, U32>, is_star: Bool) -> HTTP1.H1Resp:
   match is_star:
     case True{}:
       h_star(String.eq(method, "OPTIONS"))
     case False{}:
       h_known.after_connect(method, path, body, String.eq(method, "CONNECT"))
 
-def h_known(+method: String, +path: String, +body: List<&2, U32>) -> HTTP.Response:
+def h_known(+method: String, +path: String, +body: List<&2, U32>) -> HTTP1.H1Resp:
   h_known.after_star(method, path, body, String.eq(path, "*"))
 
-def h_after_known(+method: String, +path: String, +body: List<&2, U32>, known: Bool) -> HTTP.Response:
+def h_after_known(+method: String, +path: String, +body: List<&2, U32>, known: Bool) -> HTTP1.H1Resp:
   match known:
     case True{}:
       h_known(method, path, body)
     case False{}:
-      HTTP.Response{501, Nil{}, Nil{}}
+      HTTP1.resp(501, Nil{}, Nil{})
 
-def h(req: HTTP.Request) -> HTTP.Response:
+def h(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
       h_after_known(method, path, body, is_known(method))

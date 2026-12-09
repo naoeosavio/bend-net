@@ -15,11 +15,13 @@ const FIELD_UPGRADE = "Connection: Upgrade";
 const FIELD_WEBSOCKET = "Upgrade: websocket";
 const FIELD_CHUNKED = "Transfer-Encoding: chunked";
 const FIELD_LENGTH = "Content-Length";
-// The H1 lanes cap a head at 16384 bytes and a body at 2 MiB. These
-// counts are past each cap, so a head must answer 431 and a body
-// must answer 413.
+// The H1 lanes cap a head at 16384 bytes. This count is past it, so a
+// head must answer 431.
 const HEAD_OVER_CAP_BYTES = 17000;
-const BODY_OVER_CAP_BYTES = 2097153;
+// The module's buffered body cap (x_h1.body_max). The declared length is
+// past it; the probe sends one buffer only, because the head check answers
+// 413 before any body byte.
+const BODY_OVER_CAP_BYTES = 134217729;
 // A status line is version, code, and reason phrase, then CRLF.
 const STATUS_LINE = /^HTTP\/1\.1 200 [^\r\n]*\r\n/;
 
@@ -226,7 +228,7 @@ async function case_content_length_eof(ctx) {
 
 async function case_body_cap(ctx) {
   const fields = [FIELD_HOST, `${FIELD_LENGTH}: ${BODY_OVER_CAP_BYTES}`];
-  const body = "B".repeat(BODY_OVER_CAP_BYTES);
+  const body = "B".repeat(4096);
   const request = `${head("POST", PATH_ECHO, fields)}${body}`;
   return with_socket(ctx, async (sock) => {
     try {

@@ -35,18 +35,18 @@ def is_chunk(path: String) -> Bool:
 def is_close(path: String) -> Bool:
   String.eq(path, "/close")
 
-def route_go(is_echo: Bool, is_chunk: Bool, is_close: Bool, +body: List<&2, U32>) -> HTTP.Response:
+def route_go(is_echo: Bool, is_chunk: Bool, is_close: Bool, +body: List<&2, U32>) -> HTTP1.H1Resp:
   match is_echo is_chunk is_close:
     case True{} _ _:
-      HTTP.Response{200, cors(), body}
+      HTTP1.resp(200, cors(), body)
     case _ True{} _:
-      HTTP.Response{200, cors(), txt("Wikipedia")}
+      HTTP1.resp(200, cors(), txt("Wikipedia"))
     case _ _ True{}:
-      HTTP.Response{200, close_hdrs(), txt("bye")}
+      HTTP1.resp(200, close_hdrs(), txt("bye"))
     case _ _ _:
-      HTTP.Response{404, cors(), Nil{}}
+      HTTP1.resp(404, cors(), Nil{})
 
-def h1_h(req: HTTP.Request) -> HTTP.Response:
+def h1_h(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{method, +path, headers, body}:
       route_go(is_echo(path), is_chunk(path), is_close(path), body)

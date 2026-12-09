@@ -8,10 +8,10 @@ import ../../lib/tcp.bend as TCP
 import ../../lib/http1.bend as HTTP1
 import ../../lib/http.bend as HTTP
 
-def echo(request: HTTP.Request) -> HTTP.Response:
+def echo(request: HTTP.Request) -> HTTP1.H1Resp:
   match request:
     case HTTP.Request{method, path, headers, body}:
-      HTTP.Response{200, Nil{}, body}
+      HTTP1.resp(200, Nil{}, body)
 
 def serve(listener: Listener) -> IO(Unit):
   do IO<Unit>:

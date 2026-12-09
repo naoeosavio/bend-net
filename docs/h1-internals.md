@@ -800,4 +800,128 @@ Bend rules this shape needs, for the next reader:
   and a nested match over two params needs `@unsafe`.
 - `x_h1.chunk_close` must stay tail-recursive: a peer can send 2 MiB
   of 1-byte chunks, so the fragment count is unbounded by the body cap.
+
+## TASK-090 phase 4, second round — the forward cut and the 128 MiB cap
+
+The text above describes the body path before this round. Three things
+changed and this section replaces the older paragraphs.
+
+**The cut is forward, not reversed.** `x_h1.take_rest` keeps the source
+list. When the walk runs out (the buffer holds fewer bytes than the body
+still needs) it answers that buffer itself, untouched and in order. Only
+a buffer that straddles the body end is cut, and its reversed prefix is
+turned back with one `x_cat` inside `frame.cl_fin.go`. `x_h1.unrev`
+picks the arm from `rest` being empty. So `frame.next` now hands a
+FORWARD chunk for content-length, and the copy count for a buffer wholly
+inside the body is zero.
+
+**The fragment accumulators follow that order.** The buffered lanes
+(`loop.collect`, `loop.open`, `client.bd`) store forward fragments and
+join them with `x_h1.chunk_close.go`, one tail pass. The chunked codec
+still answers a reversed unit (`chunk_step` -> `chunk_close`), so
+`x_h1.body_cat(chunked, frags)` picks the join: `x_cat_frags` for the
+reversed chunked fragments, `chunk_close.go` for the forward
+content-length ones. `frame.fwd(chunked, chunk)` does the same for the
+two STREAM lanes, which keep the forward contract of the public events.
+`client.bd` takes its cut through `frame.cl_cut` in a new phase 2, so
+its body path is one copy (the join) like the server's.
+
+`x_h1.take_rev` stays: the chunked decoder stores reversed slices and
+the chunked join needs them that way.
+
+**Caps.** `x_h1.body_max()` is 134217728 (128 MiB) and
+`x_h1.body_fuel()` is 8200n, so the buffered lanes accept a 128 MiB
+body; the client lanes seed their read counter from `body_fuel()` too
+(the head keeps its own 64 KiB gate). The STREAM lanes stay uncapped:
+they hold one chunk, and `fuel` only counts head reads there.
+A body's memory is the whole point: the runtime costs about 150 bytes of
+RSS per body byte (measured: 128 MiB in one `List<U32>` = 19,9 GiB), and
+a buffered body is the fragments plus the flat answer, so:
+
+| body | RSS measured |
+|---|---|
+| 16 MiB | 4,2 GiB |
+| 32 MiB | 8,7 GiB |
+| 64 MiB | 14,4 GiB |
+
+128 MiB needs about 29 GiB of free RAM. The cap allows it; the machine
+decides. That is why the over-cap tests now declare the length in the
+head: proving the mid-body 413 needs 128 MiB on the wire.
+
+**Where the time goes now.** A raw TCP pump (no HTTP) moves 64 MiB in
+15,5 s on this box: the native `recv_bytes` builds one cons cell per
+byte and `send_bytes` packs one, so the transport, not the H1 code, is
+the floor. The H1 stream lane adds about 20% over that floor (it reads
+the chunk once to count it); the buffered lanes add the one join pass.
+
+## RSS: the interpreter is the peak, not the lane
+
+Measured on the same box, 1 GiB of body, 16 KiB chunks. The STREAM lane
+holds one chunk, so its live set is 16 KiB. Two ways to run the same
+program:
+
+| 1 GiB stream | time | peak RSS |
+|---|---|---|
+| `bend file.bend` (compile + interpreted run), download | 314,6 s | 4,34 GB |
+| `bend file.bend` (compile + interpreted run), upload | 322,1 s | 4,00 GB |
+| `bend file.bend -o bin`, download | 52,2 s | **6,7 MB** |
+| `bend file.bend -o bin`, upload | 48,3 s | **6,7 MB** |
+| Node, same shape, download | 1,24 s | 93,6 MB |
+| Node, same shape, upload | 0,79 s | 80,8 MB |
+
+The 6,7 MB does not move between 64 MiB and 1 GiB: that is the proof
+that the lane stores nothing. The interpreted 4,34 GB decomposes into
+1,33 GB of compilation (`bend lib/http1.bend --check-only` measures it
+alone; `bend` compiles before it runs and never gives that memory back)
+plus the interpreter's heap: it builds the received bytes as interpreter
+cons cells and grows the heap in steps instead of returning it. The
+curve: 3 MB, 1,36 GB at 5 s (the compiler), 2,54 GB at 10 s, then a slow
+creep to 4,3 GB. The same program at 1 MiB peaks at 1,59 GB, at 64 MiB
+at 2,62 GB: the growth is sublinear in the body, so it is a heap
+high-water, not storage. A raw TCP pump with no HTTP (`recv_bytes` +
+`send_bytes` in a loop, interpreted) peaks at 0,68 GB for the same 1 GiB,
+and at 308 MB compiled.
+
+The buffered lane DOES store the body, and its RSS is linear in it:
+
+| buffered download | time | peak RSS |
+|---|---|---|
+| interpreted 64 MiB | 22,6 s | 10,6 GB |
+| interpreted 128 MiB | (killed at 85%) | 24,1 GB |
+| **compiled 64 MiB** | 2,88 s | 1,58 GB |
+| **compiled 128 MiB** | 5,87 s | **3,15 GB** |
+| Node, 1 GiB collected and joined | 2,07 s | 2,18 GB |
+
+The compiled 24,6 B per body byte is the representation: the fragments
+(the receive's cons cells) plus the one flat join, so twice a cons cell.
+Node pays 2,18 GB for 1 GiB because a Buffer is one contiguous
+allocation. Under the interpreter the same 128 MiB needs about 28 GB,
+which is why the cap looked unreachable: it is the interpreter's
+representation, not the lane.
+
+So: the wire cost of the stream lane is one recv cons per byte plus one
+send pack per byte (both native, `lib/effs/`), which a compiled binary
+does at 20,6 MB/s with a 6,7 MB working set. The framing code adds
+nothing to that.
+
+**The chunked decoder emits each payload piece as it arrives.** State 2
+used to slice the payload into a reversed fragment and keep it until the
+chunk ended; `x_h1.chunk_piece` now answers the piece at once. A buffer
+that is entirely payload rides through with no copy; the one buffer that
+holds the chunk end is cut with `x_take32` (two passes, bounded by a
+recv). State 8 (the peek that used to answer the whole accumulated
+chunk) is gone: after the payload CRLF the next byte is the next size
+line or the trailer end, which state 0 already routes, and the lanes
+answer on `HTTP.End`. So a 256 MB chunk no longer accumulates before the
+first event, and `x_h1.take_rev`, `x_h1.chunk_close` (all three defs),
+`x_h1.x_cat_frags` and `frame.fwd` are deleted: both framings now hand
+forward fragments and the only join is `x_h1.frag_join`.
+
+The trade-off, measured in process: for a chunk that fits whole in one
+buffer (the shape `ck_cost` builds) every chunk is a prefix cut, so the
+path costs two passes per byte where the reversed-fragment version cost
+one plus the un-reverse. For chunks larger than a recv (what a real
+chunked stream looks like) every interior buffer is a pass-through, so
+the cost is the join-only path. The code pays the boundary case to stop
+holding whole chunks.
 ```

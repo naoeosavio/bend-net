@@ -21,16 +21,16 @@ def over_cap(+chunk: List<&2, U32>) -> Bool:
 def h_data_go(is_over: Bool, +chunk: List<&2, U32>) -> HTTP1.H1SrvOut:
   match is_over:
     case True{}:
-      HTTP1.H1Respond{HTTP.Response{413, Nil{}, Nil{}}}
+      HTTP1.H1Respond{HTTP1.resp(413, Nil{}, Nil{})}
     case False{}:
-      HTTP1.H1Respond{HTTP.Response{200, Nil{}, chunk}}
+      HTTP1.H1Respond{HTTP1.resp(200, Nil{}, chunk)}
 
 def h(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
   match ev:
     case HTTP1.H1ReqHead{head}:
       HTTP1.H1Continue{Nil{}}
-    case HTTP1.H1ReqData{+chunk, +fin, rev}:
-      h_data_go(over_cap(chunk), chunk)
+    case HTTP1.H1ReqData{+buf, +len, +fin, rev}:
+      h_data_go(over_cap(HTTP.x_take32(len, buf)), HTTP.x_take32(len, buf))
 
 law server:
   for l: Listener
