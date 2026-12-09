@@ -27,10 +27,10 @@ def req_bytes(+port: U32) -> List<&2, U32>:
 def want_stream() -> List<&2, U32>:
   List.append(&2, U32, HTTP.x_str_bytes("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"), [129, 2, 72, 105])
 
-def srv_h(req: HTTP.Request) -> HTTP.Response:
+def srv_h(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{method, path, headers, body}:
-      HTTP.Response{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}
+      HTTP1.H1Resp{101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{}}
 
 def srv_k(sock: Socket, rest: List<&2, U32>) -> IO(Unit):
   WSM.wsm_echo_one(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, sock, rest)
