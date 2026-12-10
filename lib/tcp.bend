@@ -47,17 +47,18 @@ def recv_bytes(sock: Socket, max: U32) ->
   import "./effs/tcp_recv_bytes.c"
   import "./effs/tcp_recv_bytes.js"
 
-# Sends each List cell as four bytes, big-endian: the inverse of
-# recv_packed. A full socket parks until writable.
-def send_packed(sock: Socket, words: List<&2, U32>) ->
+# The same List<&2, U32> as send_bytes, four wire bytes per cell
+# (big-endian): the inverse of recv_packed. Not a byte list -- each cell
+# carries a packed word. A full socket parks until writable.
+def send_packed(sock: Socket, data: List<&2, U32>) ->
   IO(Socket & Result<&1, &1, U32 & String, Unit>):
   import "./effs/tcp_send_packed.c"
   import "./effs/tcp_send_packed.js"
 
-# Receives at most max bytes packed four per List cell (big-endian inside
-# the word), handing the socket back; parks until the socket is readable.
-# Four times fewer cells than recv_bytes, so the walk and the memory drop
-# by four for the same wire bytes.
+# Receives at most max bytes as a List<&2, U32> of packed cells, four
+# bytes per cell (big-endian), handing the socket back; parks until the
+# socket is readable. Four times fewer cells than recv_bytes, so the walk
+# and the memory drop by four for the same wire bytes.
 def recv_packed(sock: Socket, max: U32) ->
   IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   import "./effs/tcp_recv_packed.c"

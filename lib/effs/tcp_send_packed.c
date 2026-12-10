@@ -1,9 +1,9 @@
 // TCP
 // ===
 
-// Unpacks the List<&2, U32> of words into the socket, four bytes per cell,
-// big-endian (the inverse of recv_packed). A full socket parks until
-// writable, like send_bytes.
+// Unpacks the List<&2, U32> (the same type as send_bytes, four bytes per
+// cell, big-endian) into the socket: the inverse of recv_packed. A full
+// socket parks until writable, like send_bytes.
 static Term send_packed_more(Env e, IoWork* w) {
   int fd = (int)w->hand;
   while (w->code == 0 && (u64)w->made < w->size) {

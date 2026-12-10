@@ -1,6 +1,7 @@
-// TLS send: packs List<&2, U32> (a value past 255 fails EINVAL before
-// any byte leaves), then SSL_writes it; WANT_READ parks on POLLIN and
-// WANT_WRITE on POLLOUT until done. The handle is a TlsConn*.
+// TLS send packed: the same List<&2, U32> as tls_send_bytes, four wire
+// bytes per cell (big-endian). Each cell is written whole, so there is no
+// per-byte validation; WANT_READ parks on POLLIN and WANT_WRITE on
+// POLLOUT until done. The handle is a TlsConn*.
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <poll.h>
