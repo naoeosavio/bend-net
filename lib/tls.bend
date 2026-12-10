@@ -148,6 +148,21 @@ def tls_send_bytes(sock: Socket, data: List<&2, U32>) ->
   import "./effs/tls_send_bytes.c"
   import "./effs/tls_send_bytes.js"
 
+# Sends each List cell as four bytes, big-endian: the packed twin of
+# tls_send_bytes, the inverse of tls_recv_packed.
+def tls_send_packed(sock: Socket, words: List<&2, U32>) ->
+  IO(Socket & Result<&1, &1, U32 & String, Unit>):
+  import "./effs/tls_send_packed.c"
+  import "./effs/tls_send_packed.js"
+
+# Receives at most max bytes packed four per List cell (big-endian inside
+# the word), handing the socket back. Four times fewer cells than
+# tls_recv_bytes for the same wire bytes.
+def tls_recv_packed(sock: Socket, max: U32) ->
+  IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
+  import "./effs/tls_recv_packed.c"
+  import "./effs/tls_recv_packed.js"
+
 # Receives at most max bytes over the TLS socket as a byte list, handing
 # it back; parks on the underlying fd when OpenSSL wants more IO.
 def tls_recv_bytes(sock: Socket, max: U32) ->
