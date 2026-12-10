@@ -6,7 +6,8 @@
 #
 # Import as: import ./tcp.bend as TCP (from lib) or
 # import ../../lib/tcp.bend as TCP (from tests/io).
-# Then TCP.send_bytes, TCP.recv_bytes, TCP.recv_frame, TCP.listen_backlog,
+# Then TCP.send_bytes, TCP.recv_bytes, TCP.send_packed, TCP.recv_packed,
+# TCP.listen_backlog,
 # TCP.dial.
 import Base
 import ./dns.bend as DNS
@@ -46,6 +47,22 @@ def recv_bytes(sock: Socket, max: U32) ->
   import "./effs/tcp_recv_bytes.c"
   import "./effs/tcp_recv_bytes.js"
 
+# Sends each List cell as four bytes, big-endian: the inverse of
+# recv_packed. A full socket parks until writable.
+def send_packed(sock: Socket, words: List<&2, U32>) ->
+  IO(Socket & Result<&1, &1, U32 & String, Unit>):
+  import "./effs/tcp_send_packed.c"
+  import "./effs/tcp_send_packed.js"
+
+# Receives at most max bytes packed four per List cell (big-endian inside
+# the word), handing the socket back; parks until the socket is readable.
+# Four times fewer cells than recv_bytes, so the walk and the memory drop
+# by four for the same wire bytes.
+def recv_packed(sock: Socket, max: U32) ->
+  IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
+  import "./effs/tcp_recv_packed.c"
+  import "./effs/tcp_recv_packed.js"
+
 # Resolve-then-connect dial: resolve the name first, then connect to the
 # IPv4. Base's TCP.connect wants the dotted quad — handing it the NAME is
 # EINVAL 22 — while the name still rides the caller's Host header (the H1
@@ -72,7 +89,3 @@ def dial(+host: String, port: U32) -> IO(Result<&1, &1, U32 & String, Socket>):
 # rest); `max` caps the frame (a larger total is Fail 413), a partial EOF
 # is Fail 400 "eof". The length prefix alone decides the size; the pure
 # codec rejects invalid frames out of the isolated bytes.
-def recv_frame(sock: Socket, buf: List<&2, U32>, max: U32) ->
-  IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & List<&2, U32>>):
-  import "./effs/tcp_recv_frame.c"
-  import "./effs/tcp_recv_frame.js"
