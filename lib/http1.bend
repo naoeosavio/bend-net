@@ -1111,12 +1111,24 @@ type H1Cut is Data:
   H1End{rest: List<&2, U32>}
   H1Bad{code: U32, msg: String}
 
-def x_h1.chunk_piece(whole: Bool, +next: HTTP.ChunkSt, +have: U32, +bs: List<&2, U32>) -> HTTP.ChunkSt & H1Cut:
-  match whole:
-    case True{}:
-      (next, H1Got{bs, have, True{}, Nil{}})
-    case False{}:
-      (next, H1Got{bs, have, False{}, HTTP.x_drop32(have, bs)})
+def x_h1.chunk_payload.go(+bs: List<&2, U32>, left: U32, taken: U32, +size: U32, +acc: List<&2, List<&2, U32>>, +orig: List<&2, U32>) -> HTTP.ChunkSt & H1Cut:
+  match bs:
+    case Nil{}:
+      (HTTP.ChunkSt{2, U32.to_nat(left), size, acc}, H1Got{orig, taken, True{}, Nil{}})
+    case h <> t:
+      match left:
+        case 0:
+          (HTTP.ChunkSt{3, 0n, size, acc}, H1Got{orig, taken, False{}, h <> t})
+        case _:
+          x_h1.chunk_payload.go(t, (left - 1 : U32), (taken + 1 : U32), size, acc, orig)
+
+# One walk over the payload buffer replaces the length count plus
+# the drop on the boundary piece: the walker stops at the chunk
+# end, and the suffix it stops on is the rest, shared spine intact.
+def x_h1.chunk_payload(+want: U32, +size: U32, +acc: List<&2, List<&2, U32>>, +bs: List<&2, U32>) -> HTTP.ChunkSt & H1Cut:
+  match bs:
+    case _:
+      x_h1.chunk_payload.go(bs, want, 0, size, acc, bs)
 
 def x_h1.cut_unit.go(g: H1Cut) -> HTTP.UnitOut:
   match g:
@@ -1209,10 +1221,7 @@ def x_h1.chunk_step(st: HTTP.ChunkSt, +bs: List<&2, U32>) -> HTTP.ChunkSt & H1Cu
                 case Nil{}:
                   (HTTP.ChunkSt{st2, rem, size, acc}, H1Need{1, Nil{}})
                 case _ <> _:
-                  +want = U32.from_nat(rem)
-                  +have = HTTP.x_len_upto(want, bs)
-                  x_h1.chunk_piece(U32.is_lt(have, want), HTTP.ChunkSt{x_h1.chunk_st_of(want, have),
-                    x_h1.chunk_rem_of(want, have), size, acc}, have, bs)
+                  x_h1.chunk_payload(U32.from_nat(rem), size, acc, bs)
         case 3:
           match bs:
             case Nil{}:
