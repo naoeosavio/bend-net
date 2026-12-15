@@ -1040,19 +1040,27 @@ def x_h1.resp_len(r: H1Resp) -> U32:
       HTTP.x_rope_len(body)
 
 
-def x_h1.one_flat(len: U32, whole: Bool, +buf: List<&2, U32>) -> List<&2, U32>:
+def x_h1.one_flat(+len: U32, whole: Bool, +packed: Bool, +buf: List<&2, U32>) -> List<&2, U32>:
   match whole:
     case True{}:
-      buf
+      match packed:
+        case True{}:
+          HTTP.x_unpack32(len, buf)
+        case False{}:
+          buf
     case False{}:
-      HTTP.x_take32(len, buf)
+      match packed:
+        case True{}:
+          HTTP.x_unpack32(len, HTTP.x_unpack32.words(len, False{}, buf))
+        case False{}:
+          HTTP.x_take32(len, buf)
 
 def x_h1.rope_flat.tail(t: List<&2, HTTP.Bytes>, p: HTTP.Bytes) -> List<&2, U32>:
   match t:
     case Nil{}:
       match p:
-        case HTTP.Bytes{buf, len, whole}:
-          x_h1.one_flat(len, whole, buf)
+        case HTTP.Bytes{buf, len, whole, packed}:
+          x_h1.one_flat(len, whole, packed, buf)
     case _ <> _:
       HTTP.x_rope_cat(p <> t)
 
@@ -1281,13 +1289,40 @@ def client.chunk(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String
       (s9, r9) = got
       IO.pure(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>, (s9, Fail{(502, "bad phase")}))
 
+def x_h1.pack_push.go(pk: List<&2, U32> & List<&2, U32>, +rev: List<&2, List<&2, U32>>) -> List<&2, List<&2, U32>> & List<&2, U32>:
+  match pk:
+    case (words, carry):
+      match words:
+        case Nil{}:
+          (rev, carry)
+        case _ <> _:
+          (words <> rev, carry)
+
+# One cut chunk into the packed accumulator: the 0..3 carry bytes of
+# the last chunk lead this chunk's bytes, the full words join the
+# reversed fragments and the new tail (0..3 bytes) carries on. The
+# chunk in hand is wire bytes from the cut; only its packed form
+# accumulates, so the stored body costs a quarter of the cells.
+def x_h1.pack_push(+carry: List<&2, U32>, +chunk: List<&2, U32>, +rev: List<&2, List<&2, U32>>) -> List<&2, List<&2, U32>> & List<&2, U32>:
+  x_h1.pack_push.go(HTTP.x_pack32.parts(List.append(&2, U32, carry, chunk)), rev)
+
+# The finished body rope: packed fragments newest-first, and the
+# leftover tail bytes (the last ones on the wire) as one byte leaf in
+# front, where the newest-first rope expects the newest fragment.
+def x_h1.rope_finish(+rev: List<&2, List<&2, U32>>, +carry: List<&2, U32>) -> List<&2, HTTP.Bytes>:
+  match carry:
+    case Nil{}:
+      HTTP.x_rope_of.packed(rev)
+    case _ <> _:
+      HTTP.Bytes{carry, HTTP.x_len32(carry), True{}, False{}} <> HTTP.x_rope_of.packed(rev)
+
 def client.bd.bad(got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +code: U32, +msg: String) ->
   IO(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>):
   (s2, r2) = got
   IO.pure(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>, (s2, Fail{(code, msg)}))
 
 @unsafe
-def client.bd(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), phase: U32, +got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, fuel: Nat, +need: U32, +code: U32, +hs: List<&2, HTTP.Hdr>, +rev: List<&2, List<&2, U32>>, +cl: U32, +tail: List<&2, U32>, +cut: HTTP.UnitOut) -> IO(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>):
+def client.bd(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), phase: U32, +got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, fuel: Nat, +need: U32, +code: U32, +hs: List<&2, HTTP.Hdr>, +rev: List<&2, List<&2, U32>>, +cl: U32, +tail: List<&2, U32>, +cut: HTTP.UnitOut, +carry: List<&2, U32>, +pk: List<&2, List<&2, U32>> & List<&2, U32>) -> IO(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>):
   match phase:
     case 0:
       (s0, r0) = got
@@ -1297,11 +1332,11 @@ def client.bd(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, L
         case 1n+f:
           match need:
             case 0:
-              IO.pure(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>, (s0, Done{(H1Resp{code, hs, HTTP.x_rope_of(rev)}, tail)}))
+              IO.pure(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>, (s0, Done{(H1Resp{code, hs, x_h1.rope_finish(rev, carry)}, tail)}))
             case _:
               do IO<Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>>:
                 r : Socket & Result<&1, &1, U32 & String, List<&2, U32>> <- recv(s0, 16384)
-                client.bd(~recv, ~send, ~close, 1, r, f, need, code, hs, rev, cl, tail, cut)
+                client.bd(~recv, ~send, ~close, 1, r, f, need, code, hs, rev, cl, tail, cut, carry, pk)
     case 1:
       (s1, r1) = got
       match r1:
@@ -1314,15 +1349,19 @@ def client.bd(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, L
             case h <> t:
               +got2 = HTTP.x_len_upto(need, part)
               client.bd(~recv, ~send, ~close, 2, (s1, Done{Nil{}}), fuel, (need - got2 : U32), code, hs, rev, cl,
-                Nil{}, frame.cl_cut(need, need, 0, got2, part))
+                Nil{}, frame.cl_cut(need, need, 0, got2, part), carry, pk)
     case 2:
       match cut:
         case HTTP.Got{+chunk, fin, rest}:
-          client.bd(~recv, ~send, ~close, 0, got, fuel, need, code, hs, chunk <> rev, cl, rest, cut)
+          client.bd(~recv, ~send, ~close, 3, got, fuel, need, code, hs, rev, cl, rest, cut, carry, x_h1.pack_push(carry, chunk, rev))
         case HTTP.Bad{code2, msg}:
           client.bd.bad(got, code2, msg)
         case _:
           client.bd.bad(got, 400, "eof")
+    case 3:
+      match pk:
+        case (rev2, carry2):
+          client.bd(~recv, ~send, ~close, 0, got, fuel, need, code, hs, rev2, cl, tail, cut, carry2, pk)
     case _:
       (s9, r9) = got
       IO.pure(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>, (s9, Fail{(502, "bad phase")}))
@@ -1340,7 +1379,7 @@ def client.body_go(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & Stri
           +clc = x_h1.fold_cl(x_h1.head_fold(hs))
           +got0 = HTTP.x_len_upto(clc, rest)
           client.bd(~recv, ~send, ~close, 2, (sock, Done{Nil{}}), fuel, U32.sub(clc, got0), code, hs, Nil{}, clc,
-            Nil{}, frame.cl_cut(clc, clc, 0, got0, rest))
+            Nil{}, frame.cl_cut(clc, clc, 0, got0, rest), Nil{}, (Nil{}, Nil{}))
 
 def client.hd2(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), sock: Socket, +rest: List<&2, U32>, fuel: Nat, +code: U32, +hs: List<&2, HTTP.Hdr>, nbody: Bool, chunked: Bool, upg: Bool) -> IO(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>):
   match nbody:
@@ -2418,12 +2457,23 @@ def server.collect.got_route(over: Bool, chunked: Bool, fin: Bool) -> U32:
             case False{}:
               0
 
-def server.collect.answer(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~B: HTTP.Request -> H1Resp, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +m: String, +p: String, +hs: List<&2, HTTP.Hdr>, head: Result<&1, &1, U32 & String, HTTP.H1Head> & List<&2, U32>, rev: List<&2, List<&2, U32>>, +rest: List<&2, U32>, +chunked: Bool) ->
+# The chunk the Content-Length cut hands to the buffered server
+# accumulator rides as packed words. The chunked codec stays in bytes
+# (it parses hex and CRLF byte by byte), so its chunks ride as byte
+# views and only the accumulation changes representation.
+def x_h1.body_leaf(chunked: Bool, +chunk: List<&2, U32>) -> HTTP.Bytes:
+  match chunked:
+    case True{}:
+      HTTP.Bytes{chunk, HTTP.x_len32(chunk), True{}, False{}}
+    case False{}:
+      HTTP.x_pack32(chunk)
+
+def server.collect.answer(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~B: HTTP.Request -> H1Resp, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +m: String, +p: String, +hs: List<&2, HTTP.Hdr>, head: Result<&1, &1, U32 & String, HTTP.H1Head> & List<&2, U32>, rev: List<&2, HTTP.Bytes>, +rest: List<&2, U32>, +chunked: Bool) ->
   IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
-  server.answer(~recv, ~send, ~close, ~B, got, HTTP.Request{m, p, hs, x_h1.frag_join(rev)}, x_h1.keep_open(head, hs), rest)
+  server.answer(~recv, ~send, ~close, ~B, got, HTTP.Request{m, p, hs, x_h1.rope_flat(rev)}, x_h1.keep_open(head, hs), rest)
 
 @unsafe
-def loop.collect(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~B: HTTP.Request -> H1Resp, phase: U32, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +acc: List<&2, U32>, fuel: Nat, found: Bool, +nbody: Bool, +chunked: Bool, +cl: U32, +pending: List<&2, U32>, +seen: U32, +cst: HTTP.ChunkSt, ans: U32 & List<&2, U32> & H1Resp, out: HTTP.ChunkSt & HTTP.UnitOut, +head: Result<&1, &1, U32 & String, HTTP.H1Head> & List<&2, U32>, +rev: List<&2, List<&2, U32>>, +m: String, +p: String, +hs: List<&2, HTTP.Hdr>) -> IO(Unit):
+def loop.collect(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~B: HTTP.Request -> H1Resp, phase: U32, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +acc: List<&2, U32>, fuel: Nat, found: Bool, +nbody: Bool, +chunked: Bool, +cl: U32, +pending: List<&2, U32>, +seen: U32, +cst: HTTP.ChunkSt, ans: U32 & List<&2, U32> & H1Resp, out: HTTP.ChunkSt & HTTP.UnitOut, +head: Result<&1, &1, U32 & String, HTTP.H1Head> & List<&2, U32>, +rev: List<&2, HTTP.Bytes>, +m: String, +p: String, +hs: List<&2, HTTP.Hdr>) -> IO(Unit):
   match phase:
     case 0:
       (s0, r0) = got
@@ -2493,7 +2543,7 @@ def loop.collect(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String
           match o:
             case HTTP.Got{+chunk, +fin, +rest}:
               +seen2 = (seen + HTTP.x_len32(chunk) : U32)
-              loop.collect(~recv, ~send, ~close, ~B, 11, got, acc, fuel, False{}, nbody, chunked, cl, rest, seen2, st2, (server.collect.got_route(U32.is_gt(seen2, x_h1.body_max()), chunked, fin), Nil{}, H1Resp{0, Nil{}, Nil{}}), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, chunk <> rev, m, p, hs)
+              loop.collect(~recv, ~send, ~close, ~B, 11, got, acc, fuel, False{}, nbody, chunked, cl, rest, seen2, st2, (server.collect.got_route(U32.is_gt(seen2, x_h1.body_max()), chunked, fin), Nil{}, H1Resp{0, Nil{}, Nil{}}), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, x_h1.body_leaf(chunked, chunk) <> rev, m, p, hs)
             case HTTP.NeedMore{missing, +rest}:
               loop.collect(~recv, ~send, ~close, ~B, 12, got, acc, fuel, False{}, nbody, chunked, cl, rest, seen, st2, server.stream.no_ans(), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, rev, m, p, hs)
             case HTTP.End{+rest}:

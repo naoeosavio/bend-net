@@ -603,8 +603,107 @@ type SrvOut is Data:
 # from walking itself to be measured). A rope is a list of views: the
 # lanes can hand a body over without flattening it, and a caller that
 # only needs the size never touches a byte.
+#
+# A packed view carries four wire bytes per cell instead of one: `len`
+# then counts bytes, not cells, and `buf` holds big-endian words built
+# from the first byte on (the last word holds the tail, left-aligned).
+# The accumulation lanes pack each chunk once, when the cut hands it
+# over, so a buffered body costs a quarter of the cells. Every edge
+# that needs wire bytes unpacks the leaf exactly once (x_rope_cat here,
+# x_h1.one_flat in the H1 module).
 type Bytes is Data:
-  Bytes{buf: List<&2, U32>, len: U32, whole: Bool}
+  Bytes{buf: List<&2, U32>, len: U32, whole: Bool, packed: Bool}
+
+def x_pack32.carry(fill: U32, +cur: U32) -> List<&2, U32>:
+  match fill:
+    case 0:
+      Nil{}
+    case 1:
+      [cur]
+    case 2:
+      [U32.and(U32.shrn(cur, 8n), 255), U32.and(cur, 255)]
+    case _:
+      [U32.and(U32.shrn(cur, 16n), 255), U32.and(U32.shrn(cur, 8n), 255), U32.and(cur, 255)]
+
+def x_pack32.go(+bs: List<&2, U32>, +cur: U32, +fill: U32, +acc: List<&2, U32>) -> List<&2, U32> & List<&2, U32>:
+  match bs:
+    case Nil{}:
+      (x_cat(acc), x_pack32.carry(fill, cur))
+    case b <> t:
+      match fill:
+        case 0:
+          x_pack32.go(t, b, 1, acc)
+        case 1:
+          x_pack32.go(t, (cur * 256 + b : U32), 2, acc)
+        case 2:
+          x_pack32.go(t, (cur * 256 + b : U32), 3, acc)
+        case _:
+          x_pack32.go(t, 0, 0, (cur * 256 + b : U32) <> acc)
+
+# The full words of `bs` plus the 0..3 tail bytes that do not fill the
+# last word yet. The word walk is the only pass; the tail rides as
+# bytes so a caller can carry it into the next chunk.
+def x_pack32.parts(+bs: List<&2, U32>) -> List<&2, U32> & List<&2, U32>:
+  x_pack32.go(bs, 0, 0, Nil{})
+
+def x_pack32.top(+carry: List<&2, U32>) -> U32:
+  match carry:
+    case b0 <> Nil{}:
+      (b0 * 16777216 : U32)
+    case b0 <> b1 <> Nil{}:
+      (b0 * 65536 + b1 * 256 : U32)
+    case b0 <> b1 <> b2 <> Nil{}:
+      (b0 * 16777216 + b1 * 65536 + b2 * 256 : U32)
+    case _:
+      0
+
+def x_pack32.leaf(pk: List<&2, U32> & List<&2, U32>, +n: U32) -> Bytes:
+  match pk:
+    case (words, carry):
+      match carry:
+        case Nil{}:
+          Bytes{words, n, True{}, True{}}
+        case _ <> _:
+          Bytes{List.append(&2, U32, words, x_pack32.top(carry) <> Nil{}), n, True{}, True{}}
+
+# One chunk as a packed leaf: the words of `bs` with `len` counting the
+# bytes of `bs` exactly, tail word included when the size needs one.
+def x_pack32(+bs: List<&2, U32>) -> Bytes:
+  x_pack32.leaf(x_pack32.parts(bs), x_len32(bs))
+
+def x_unpack32.last(r: U32, +w: U32) -> List<&2, U32>:
+  match r:
+    case 0:
+      x_be32(w)
+    case 1:
+      [U32.and(U32.shrn(w, 24n), 255)]
+    case 2:
+      [U32.and(U32.shrn(w, 24n), 255), U32.and(U32.shrn(w, 16n), 255)]
+    case _:
+      [U32.and(U32.shrn(w, 24n), 255), U32.and(U32.shrn(w, 16n), 255), U32.and(U32.shrn(w, 8n), 255)]
+
+def x_unpack32.go(+ws: List<&2, U32>, +r: U32, +acc: List<&2, U32>) -> List<&2, U32>:
+  match ws:
+    case Nil{}:
+      x_cat(acc)
+    case w <> Nil{}:
+      x_unpack32.go(Nil{}, r, x_cat.go(x_unpack32.last(r, w), acc))
+    case w <> t:
+      x_unpack32.go(t, r, x_cat.go(x_be32(w), acc))
+
+# The words a packed view of `len` bytes uses: the whole buffer, or the
+# first ceil(len/4) words when the view cuts the buffer.
+def x_unpack32.words(+len: U32, whole: Bool, +buf: List<&2, U32>) -> List<&2, U32>:
+  match whole:
+    case True{}:
+      buf
+    case False{}:
+      x_take32(U32.div((len + 3 : U32), 4), buf)
+
+# The wire bytes of `n` packed bytes in `ws`: full words walk four
+# bytes at a time and the last word walks only the tail `n` leaves.
+def x_unpack32(+n: U32, +ws: List<&2, U32>) -> List<&2, U32>:
+  x_unpack32.go(ws, U32.mod(n, 4), Nil{})
 
 def x_rope_len.go(+rope: List<&2, Bytes>, acc: U32) -> U32:
   match rope:
@@ -612,11 +711,26 @@ def x_rope_len.go(+rope: List<&2, Bytes>, acc: U32) -> U32:
       acc
     case b <> t:
       match b:
-        case Bytes{buf, len, whole}:
+        case Bytes{buf, len, whole, packed}:
           x_rope_len.go(t, (acc + len : U32))
 
 def x_rope_len(+rope: List<&2, Bytes>) -> U32:
   x_rope_len.go(rope, 0)
+
+def x_rope_cat.leaf(+buf: List<&2, U32>, +len: U32, whole: Bool, +packed: Bool) -> List<&2, U32>:
+  match whole:
+    case True{}:
+      match packed:
+        case True{}:
+          x_unpack32(len, buf)
+        case False{}:
+          buf
+    case False{}:
+      match packed:
+        case True{}:
+          x_unpack32(len, x_unpack32.words(len, False{}, buf))
+        case False{}:
+          x_take32(len, buf)
 
 def x_rope_cat.go(+rope: List<&2, Bytes>, acc: List<&2, U32>) -> List<&2, U32>:
   match rope:
@@ -624,12 +738,8 @@ def x_rope_cat.go(+rope: List<&2, Bytes>, acc: List<&2, U32>) -> List<&2, U32>:
       acc
     case b <> t:
       match b:
-        case Bytes{buf, len, whole}:
-          match whole:
-            case True{}:
-              x_rope_cat.go(t, List.append(&2, U32, buf, acc))
-            case False{}:
-              x_rope_cat.go(t, List.append(&2, U32, x_take32(len, buf), acc))
+        case Bytes{buf, len, whole, packed}:
+          x_rope_cat.go(t, List.append(&2, U32, x_rope_cat.leaf(buf, len, whole, packed), acc))
 
 def x_rope_cat(+rope: List<&2, Bytes>) -> List<&2, U32>:
   x_rope_cat.go(rope, Nil{})
@@ -639,7 +749,7 @@ def x_rope_of.go(+frags: List<&2, List<&2, U32>>, acc: List<&2, Bytes>) -> List<
     case Nil{}:
       acc
     case f <> t:
-      x_rope_of.go(t, Bytes{f, x_len32(f), True{}} <> acc)
+      x_rope_of.go(t, Bytes{f, x_len32(f), True{}, False{}} <> acc)
 
 def x_rope_of.rev(+frags: List<&2, List<&2, U32>>, acc: List<&2, List<&2, U32>>) -> List<&2, List<&2, U32>>:
   match frags:
@@ -650,6 +760,20 @@ def x_rope_of.rev(+frags: List<&2, List<&2, U32>>, acc: List<&2, List<&2, U32>>)
 
 def x_rope_of(+frags: List<&2, List<&2, U32>>) -> List<&2, Bytes>:
   x_rope_of.go(x_rope_of.rev(frags, Nil{}), Nil{})
+
+def x_rope_of.packed.go(+frags: List<&2, List<&2, U32>>, acc: List<&2, Bytes>) -> List<&2, Bytes>:
+  match frags:
+    case Nil{}:
+      acc
+    case f <> t:
+      x_rope_of.packed.go(t, Bytes{f, (x_len32(f) * 4 : U32), True{}, True{}} <> acc)
+
+# Rope from fragments that already are words: four bytes per cell, so
+# `len` is four times the cell count. Only full-word fragments belong
+# here; a tail of 1..3 bytes rides as its own byte leaf (the client
+# accumulator finishes its rope that way).
+def x_rope_of.packed(+frags: List<&2, List<&2, U32>>) -> List<&2, Bytes>:
+  x_rope_of.packed.go(x_rope_of.rev(frags, Nil{}), Nil{})
 
 # State of the H1 chunked decoder. The design note lives with the step
 # that resumes from it (x_h1.chunk_* in the H1 module).
