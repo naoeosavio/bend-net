@@ -13,17 +13,8 @@ def x_h1.low_code.is_up(+code: U32, up: Bool) -> U32:
 def x_h1.low_code(+code: U32) -> U32:
   x_h1.low_code.is_up(code, Bool.and(U32.is_ge(code, 65), U32.is_le(code, 90)))
 
-def x_h1.eq_ci.go(+a: String, +b: String, acc: Bool) -> Bool:
-  match a b:
-    case SNil{} SNil{}:
-      acc
-    case SCon{+h1, +t1} SCon{+h2, +t2}:
-      x_h1.eq_ci.go(t1, t2, Bool.and(acc, U32.is_eq(x_h1.low_code(Char.to_u32(h1)), x_h1.low_code(Char.to_u32(h2)))))
-    case _ _:
-      False{}
-
 def x_h1.eq_ci(+a: String, +b: String) -> Bool:
-  x_h1.eq_ci.go(a, b, True{})
+  HTTP.x_eq_ci(a, b)
 
 def x_h1.name_is.go(+s: String, +w: String, acc: Bool) -> Bool:
   match s w:

@@ -1791,10 +1791,6 @@ def x_static.go(+idx: U32) -> String & String:
     case _:
       ("", "")
 
-def x_static.name(sp: String & String) -> String:
-  (n, v) = sp
-  n
-
 def x_tab.empty() -> Tab:
   Tab{Nil{}, 0, 4096}
 
@@ -3622,64 +3618,29 @@ type SrvOut is Data:
   RespondEarly{resp: Response}
   Cancel{}
 
-# Local validation (same Fail 400 as https valid.go; no http import)
+# Validation delegates to the shared core helpers.
 # ------------------------------------------------------------------
 
 def client.on.has_crlf(+s: String) -> Bool:
-  Bool.or(String.contains(s, "\r"), String.contains(s, "\n"))
-
-def client.on.nul1() -> String:
-  String.from_list([Chr{0}])
+  HTTP.has_crlf(s)
 
 def client.on.has_nul(s: String) -> Bool:
-  String.contains(s, client.on.nul1())
+  HTTP.has_nul(s)
 
 def client.on.has_host_bad(+h: String) -> Bool:
-  Bool.or(String.contains(h, "/"),
-    Bool.or(String.contains(h, "?"),
-      Bool.or(String.contains(h, "#"), String.contains(h, "@"))))
-
-# Last stage of the host and path validators: a bad flag fails, and the
-# space flag is negated. Two 6-line copies lived here (TASK-055 phase 3b).
-def client.on.valid_last(bad: Bool, sp: Bool) -> Bool:
-  match bad:
-    case True{}:
-      False{}
-    case False{}:
-      Bool.not(sp)
-
-def client.on.valid_host.put2(crlf: Bool, bad: Bool, sp: Bool) -> Bool:
-  match crlf:
-    case True{}:
-      False{}
-    case False{}:
-      client.on.valid_last(bad, sp)
-
-def client.on.valid_host.put(empty: Bool, crlf: Bool, bad: Bool, sp: Bool) -> Bool:
-  match empty:
-    case True{}:
-      False{}
-    case False{}:
-      client.on.valid_host.put2(crlf, bad, sp)
+  HTTP.client.on.has_host_bad(h)
 
 def client.on.valid_host(+h: String) -> Bool:
-  client.on.valid_host.put(String.is_empty(h), Bool.or(client.on.has_crlf(h), client.on.has_nul(h)), client.on.has_host_bad(h), String.contains(h, " "))
+  HTTP.client.on.valid_host(h)
 
 def client.on.valid_port(+p: U32) -> Bool:
-  Bool.and(U32.is_ge(p, 1), U32.is_le(p, 65535))
-
-def client.on.valid_path.put(slash: Bool, crlf: Bool, sp: Bool) -> Bool:
-  match slash:
-    case True{}:
-      client.on.valid_last(crlf, sp)
-    case False{}:
-      False{}
+  HTTP.client.on.valid_port(p)
 
 def client.on.valid_path(+p: String) -> Bool:
-  client.on.valid_path.put(String.starts_with(p, "/"), Bool.or(client.on.has_crlf(p), client.on.has_nul(p)), String.contains(p, " "))
+  HTTP.client.on.valid_path(p)
 
 def client.on.valid.go(+host: String, +port: U32, +path: String) -> Bool:
-  Bool.and(client.on.valid_host(host), Bool.and(client.on.valid_port(port), client.on.valid_path(path)))
+  HTTP.client.on.valid.go(host, port, path)
 
 # Authority + request block (mirror https with_authority, Hdr)
 # ---------------------------------------------------------------
@@ -4144,7 +4105,7 @@ def client.on.send_req(sock: Socket, +sid: U32, +host: String, +port: U32, +meth
 # ---------------------------------------------------------------------
 
 def x_h1.eq_ci(a: String, b: String) -> Bool:
-  String.eq(String.to_lower(a), String.to_lower(b))
+  HTTP.x_eq_ci(a, b)
 
 def x_h1.bad_char(+s: String) -> Bool:
   Bool.or(client.on.has_crlf(s), client.on.has_nul(s))
@@ -8477,9 +8438,6 @@ def seq_start(~H: Request -> IO(Response), sock: Socket) -> IO(Unit):
 
 # Accept plumbing (sequential, H2-only): every connection runs seq_start.
 # ---------------------------------------------------------------------
-
-def seq_spawn.go(~H: Request -> IO(Response), sock: Socket) -> IO(Unit):
-  seq_start(~H, sock)
 
 def seq_spawn(~H: Request -> IO(Response), sock: Socket, l: Listener) ->
   IO(Listener):

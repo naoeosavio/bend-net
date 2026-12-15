@@ -11,7 +11,7 @@
 # 32767 'a' plus é also proves that a multi-byte sequence at the end of a
 # long body still answers one character.
 #
-# Answers: one per check. Golden 10.
+# Answers: one per check. Golden 11.
 import Base
 import ../../lib/http.bend as HTTP
 
@@ -121,6 +121,15 @@ def chk_nul():
   (b2u(HTTP.has_nul(String.concat(["a", HTTP.nul1(), "b"])))
     * b2u(Bool.not(HTTP.has_nul("abc"))) : U32)
 
+# x_eq_ci compares ASCII case-insensitively without allocation.
+law chk_eq_ci:
+  U32
+
+def chk_eq_ci():
+  (b2u(HTTP.x_eq_ci("Content-Length", "content-length"))
+    * b2u(Bool.not(HTTP.x_eq_ci("content-length", "content-type")))
+    * b2u(HTTP.x_eq_ci("", "")) : U32)
+
 # all_digits is the shared decimal check: the dns.bend quad octet and the
 # http1.bend Content-Length both call it. The empty string answers True,
 # because the SNil arm is the base case. A sign or a space is not a digit.
@@ -138,6 +147,7 @@ law main:
 
 def main():
   (chk_ascii() + chk_valid() + chk_bad() + chk_big() + chk_roundtrip()
-    + chk_len() + chk_crlf() + chk_crlf3() + chk_nul() + chk_digits() : U32)
+    + chk_len() + chk_crlf() + chk_crlf3() + chk_nul() + chk_eq_ci()
+    + chk_digits() : U32)
 
-#|10
+#|11

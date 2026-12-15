@@ -461,8 +461,18 @@ def x_utf8_decode(+bs: List<&2, U32>) -> String:
 
 # Small string helpers (reuse Base String.* everywhere else)
 
+# Direct tail walk over the String. Avoids two String.contains passes.
+def has_crlf.go(+s: String) -> Bool:
+  match s:
+    case SNil{}:
+      False{}
+    case SCon{h, t}:
+      match h:
+        case Chr{code}:
+          Bool.or(Bool.or(U32.is_eq(code, 13), U32.is_eq(code, 10)), has_crlf.go(t))
+
 def has_crlf(+s: String) -> Bool:
-  Bool.or(String.contains(s, "\r"), String.contains(s, "\n"))
+  has_crlf.go(s)
 
 def has_crlf3(a: String, b: String, c: String) -> Bool:
   Bool.or(has_crlf(a), Bool.or(has_crlf(b), has_crlf(c)))
@@ -470,8 +480,34 @@ def has_crlf3(a: String, b: String, c: String) -> Bool:
 def nul1() -> String:
   String.from_list([Chr{0}])
 
+# Direct tail walk over the String. Avoids the NUL String allocation.
+def has_nul.go(+s: String) -> Bool:
+  match s:
+    case SNil{}:
+      False{}
+    case SCon{h, t}:
+      match h:
+        case Chr{code}:
+          Bool.or(U32.is_eq(code, 0), has_nul.go(t))
+
 def has_nul(s: String) -> Bool:
-  String.contains(s, nul1())
+  has_nul.go(s)
+
+# ASCII case-insensitive compare without allocation.
+def x_eq_ci.low(+c: U32) -> U32:
+  Bool.pick(U32, Bool.and(U32.is_ge(c, 65), U32.is_le(c, 90)), (c + 32 : U32), c)
+
+def x_eq_ci.go(+a: String, +b: String, acc: Bool) -> Bool:
+  match a b:
+    case SNil{} SNil{}:
+      acc
+    case SCon{+h1, +t1} SCon{+h2, +t2}:
+      x_eq_ci.go(t1, t2, Bool.and(acc, U32.is_eq(x_eq_ci.low(Char.to_u32(h1)), x_eq_ci.low(Char.to_u32(h2)))))
+    case _ _:
+      False{}
+
+def x_eq_ci(+a: String, +b: String) -> Bool:
+  x_eq_ci.go(a, b, True{})
 
 # Every char is an ASCII digit. Two callers: the A-record quad check
 # (dns.bend) and the Content-Length check (http1.bend). Not tail-recursive,

@@ -193,17 +193,10 @@ def wsm_utf8_decode(bs: List<&2, U32>) -> String:
 # ---------------------------------------------------------------------
 
 def wsm_eq_ci(a: String, b: String) -> Bool:
-  String.eq(String.to_lower(a), String.to_lower(b))
-
-def wsm_has_crlf.go(cs: List<&2, Char>) -> Bool:
-  match cs:
-    case Nil{}:
-      False{}
-    case Chr{+code} <> t:
-      Bool.or(Bool.or(U32.is_eq(code, 13), U32.is_eq(code, 10)), wsm_has_crlf.go(t))
+  HTTP.x_eq_ci(a, b)
 
 def wsm_has_crlf(+s: String) -> Bool:
-  wsm_has_crlf.go(String.to_list(s))
+  HTTP.has_crlf(s)
 
 # Big-endian word from four bytes (the one helper the old codec took
 # from SHA1.bytes_of_word's twin word_of4; httpx only kept the
@@ -241,7 +234,7 @@ def wsm_key_ok(+key: String) -> Bool:
   Bool.and(Nat.is_eq(String.length(trimmed), 24n), Bool.and(String.ends_with(trimmed, "=="), wsm_b64_list_ok(String.to_list(head22))))
 
 def wsm_conn_tok_ok(+tok: String) -> Bool:
-  String.eq(String.to_lower(String.trim(tok)), "upgrade")
+  wsm_eq_ci(String.trim(tok), "upgrade")
 
 def wsm_conn_list_ok(toks: List<&2, String>) -> Bool:
   match toks:
@@ -315,8 +308,7 @@ def wsm_scan_go(hs: List<&2, HTTP.Hdr>, +key_acc: String, up_ok: Bool, ver_ok: B
       +nn = name
       +vv = value
       +tv = String.trim(vv)
-      +low = String.to_lower(String.trim(vv))
-      wsm_scan_go(t, Bool.pick(String, wsm_eq_ci(nn, "Sec-WebSocket-Key"), tv, key_acc), Bool.or(up_ok, Bool.and(wsm_eq_ci(nn, "Upgrade"), String.eq(low, "websocket"))), Bool.or(ver_ok, Bool.and(wsm_eq_ci(nn, "Sec-WebSocket-Version"), String.eq(tv, "13"))), Bool.or(conn_ok, Bool.and(wsm_eq_ci(nn, "Connection"), wsm_conn_has_upgrade(vv))))
+      wsm_scan_go(t, Bool.pick(String, wsm_eq_ci(nn, "Sec-WebSocket-Key"), tv, key_acc), Bool.or(up_ok, Bool.and(wsm_eq_ci(nn, "Upgrade"), wsm_eq_ci(tv, "websocket"))), Bool.or(ver_ok, Bool.and(wsm_eq_ci(nn, "Sec-WebSocket-Version"), String.eq(tv, "13"))), Bool.or(conn_ok, Bool.and(wsm_eq_ci(nn, "Connection"), wsm_conn_has_upgrade(vv))))
 
 def wsm_scan(hs: List<&2, HTTP.Hdr>) -> String & Bool:
   wsm_scan_go(hs, "", False{}, False{}, False{})
@@ -329,7 +321,6 @@ def wsm_scan_full_go(hs: List<&2, HTTP.Hdr>, +key_acc: String, up_ok: Bool, ver_
       +nn = name
       +vv = value
       +tv = String.trim(vv)
-      +low = String.to_lower(String.trim(vv))
       +nn2 = nn
       +nn3 = nn
       +nn4 = nn
@@ -337,7 +328,7 @@ def wsm_scan_full_go(hs: List<&2, HTTP.Hdr>, +key_acc: String, up_ok: Bool, ver_
       +vv3 = vv
       +nn5 = nn
       +vv4 = vv
-      wsm_scan_full_go(t, Bool.pick(String, wsm_eq_ci(nn, "Sec-WebSocket-Key"), tv, key_acc), Bool.or(up_ok, Bool.and(wsm_eq_ci(nn2, "Upgrade"), String.eq(low, "websocket"))), Bool.or(ver_ok, Bool.and(wsm_eq_ci(nn3, "Sec-WebSocket-Version"), String.eq(tv, "13"))), Bool.or(conn_ok, Bool.and(wsm_eq_ci(nn4, "Connection"), wsm_conn_has_upgrade(vv2))), wsm_scan_proto_add(proto_acc, vv3, wsm_eq_ci(nn5, "Sec-WebSocket-Protocol")))
+      wsm_scan_full_go(t, Bool.pick(String, wsm_eq_ci(nn, "Sec-WebSocket-Key"), tv, key_acc), Bool.or(up_ok, Bool.and(wsm_eq_ci(nn2, "Upgrade"), wsm_eq_ci(tv, "websocket"))), Bool.or(ver_ok, Bool.and(wsm_eq_ci(nn3, "Sec-WebSocket-Version"), String.eq(tv, "13"))), Bool.or(conn_ok, Bool.and(wsm_eq_ci(nn4, "Connection"), wsm_conn_has_upgrade(vv2))), wsm_scan_proto_add(proto_acc, vv3, wsm_eq_ci(nn5, "Sec-WebSocket-Protocol")))
 
 def wsm_scan_full(hs: List<&2, HTTP.Hdr>) -> String & Bool & List<&2, String>:
   wsm_scan_full_go(hs, "", False{}, False{}, False{}, Nil{})
