@@ -485,12 +485,29 @@ def x_utf8_decode.go(+bs: List<&2, U32>, +need: U32, +min: U32, +code: U32,
 def x_utf8_decode.codes(+bs: List<&2, U32>) -> List<&2, U32>:
   x_utf8_decode.go(bs, 0, 0, 0, Nil{})
 
+# Returns True when all bytes are ASCII.
+def x_utf8_ascii.go(+bs: List<&2, U32>, acc: Bool) -> Bool:
+  match bs:
+    case Nil{}:
+      acc
+    case h <> t:
+      x_utf8_ascii.go(t, Bool.and(acc, U32.is_lt(h, 128)))
+
+def x_utf8_ascii(+bs: List<&2, U32>) -> Bool:
+  x_utf8_ascii.go(bs, True{})
+
+def x_utf8_decode.pick(is_ascii: Bool, +bs: List<&2, U32>) -> String:
+  match is_ascii:
+    case True{}:
+      x_bytes_str(bs)
+    case False{}:
+      String.concat(List.reverse(&2, String,
+        x_str_chunks(x_cat(x_utf8_decode.codes(bs)))))
+
 # Decodes UTF-8 bytes to text, tail-recursive, 1M bytes safe.
-# Same bytes as the legacy one-frame-per-byte machine above, constant
-# stack: code points accumulate reversed, then convert chunked.
+# ASCII input uses the byte-string converter directly.
 def x_utf8_decode(+bs: List<&2, U32>) -> String:
-  String.concat(List.reverse(&2, String,
-    x_str_chunks(x_cat(x_utf8_decode.codes(bs)))))
+  x_utf8_decode.pick(x_utf8_ascii(bs), bs)
 
 # Consts
 # ------

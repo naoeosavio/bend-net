@@ -29,10 +29,10 @@
 # secure open server (the echo through the lent TLS handle proves the
 # triple carries the TLS transport), and client.open_secure refuses
 # the self-signed test cert with 614 before any byte.
-# Golden 25 = 3 (renderer) + 3 (101 + rest + echo) + 1 (502) + 3 (the
+# Golden 28 = 3 (renderer) + 3 (101 + rest + echo) + 1 (502) + 3 (the
 # same three checks behind a 100 that must be discarded) + 1 (head cap)
 # + 3 (plain vector) + 3 (insecure vector) + 1 (verified refuse)
-# + 3 (reopened window) + 3 (many lines) + 1 (line gate).
+# + 3 (reopened window) + 3 (many lines) + 1 (line gate) + 3 (conn arm).
 import Base
 import ../../lib/tcp.bend as TCP
 import ../../lib/tls.bend as TLS
@@ -402,6 +402,16 @@ def run_vec_plain(b: Listener & U32) -> IO(U32):
     r : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
     vec_score(r)
 
+# The conn arm wraps a caller-owned transport with the packed adapter.
+# The same canned 101 peer scores status, rest and echo.
+def run_conn(b: Listener & U32) -> IO(U32):
+  (l, +port) = b
+  do IO<U32>:
+    c : Chan(U32) <- IO.fork(U32, peer_side(l))
+    conn : Result<&1, &1, U32 & String, Socket> <- TCP.connect("127.0.0.1", port)
+    r : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, conn, "127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
+    vec_score(r)
+
 # The TLS open server for the vector twins: the handler answers the
 # upgrade 101, the ~K echoes the rest through the lent TLS handle.
 def up_h(req: HTTP.Request) -> HTTP1.H1Resp:
@@ -596,9 +606,11 @@ def main():
     +vmany : U32 <- run_vec_many(b9)
     b10 : Listener & U32 <- listen_any(32n, 18529)
     +vline : U32 <- run_vec_line(b10)
-    +total : U32 = (pure + up + rej + inf + cap + vec + vtls + vref + vreo + vmany + vline : U32)
+    b11 : Listener & U32 <- listen_any(32n, 18530)
+    +conn : U32 <- run_conn(b11)
+    +total : U32 = (pure + up + rej + inf + cap + vec + vtls + vref + vreo + vmany + vline + conn : U32)
     w : Unit <- IO.print(U32.show(total))
     z : Unit <- IO.die(Unit, 0, "")
     return total
 
-#|25
+#|28

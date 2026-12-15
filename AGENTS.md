@@ -13,23 +13,22 @@ Published bundle is `lib/package.bend` (http + http1 + http2 + httpx + wsm
 - The H2 wire is `lib/http2.bend` as `HTTP2`: the frames, the HPACK codec,
   the flow pump and the H2 lanes. It does not dial or accept; the facade
   calls it. A caller that names an H2 leaf imports this file too.
-- The H1 wire is split: `lib/http1_core.bend` as `CORE` holds the pure
+- The H1 wire is one file: `lib/http1.bend` as `HTTP1`. It holds the pure
   leaves (request render, head/body parsers, reason table, chunked codec,
-  framing helpers); `lib/http1.bend` as `HTTP1` holds the keep-alive
-  machine, the H1 stream lanes, the `101` upgrade machine and the
-  per-connection runners. Its named entries own their transports
-  (TASK-081 Phase 3): the client dials (`client.connect` TCP,
+  framing helpers), the keep-alive machine, the H1 stream lanes, the
+  `101` upgrade machine and the per-connection runners. There is no
+  `http1_core.bend` file and no `CORE` module. The named entries own their
+  transports (TASK-081 Phase 3): the client dials (`client.connect` TCP,
   `client.connect[_in]secure` TLS) and the server accepts
-  (`server.accept` TCP, `server.accept_secure` TLS); the `.conn` arms keep
-  `~recv`/`~send`/`~close` for a caller that owns its transport. A caller
-  that names an `x_h1.*` leaf imports `lib/http1_core.bend` too.
+  (`server.accept` TCP, `server.accept_secure` TLS). The `.conn` arms
+  keep `~recv`/`~send`/`~close` for a caller that owns its transport.
+  A caller that names an `x_h1.*` leaf imports `lib/http1.bend`.
 - The core is `lib/http.bend` as `HTTP`: the 25 Data types, the byte and text
   leaves, the string checks and the request validation. A caller that names a
   type or a leaf imports this file too, because Bend does not reexport.
 - Deleted, do not restore: `lib/https.bend`, `lib/https_http1.bend`,
   `lib/ws.bend`, `lib/wss.bend`. HTTPX, WSM and the core superseded them.
-  The old `lib/http1.bend` and `lib/http2.bend` are gone; their names hold
-  the split modules of task-057 (all phases done).
+  `lib/http1.bend` and `lib/http2.bend` are the H1 and H2 wire modules.
 - Native code lives only in `lib/effs/` (C + JS twins; JS lane rides `tls_rt.js`).
   Everything else is pure Bend.
 

@@ -148,24 +148,28 @@ def tls_send_bytes(sock: Socket, data: List<&2, U32>) ->
   import "./effs/tls_send_bytes.c"
   import "./effs/tls_send_bytes.js"
 
-# The same List<&2, U32> as tls_send_bytes, four wire bytes per cell
-# (big-endian): the inverse of tls_recv_packed. Not a byte list -- each
-# cell carries a packed word.
+# Sends each cell as four bytes in big-endian order.
+# The function does not accept a 1..3 byte tail.
+# Use tls_send_bytes for a body with an exact byte size.
+# Deprecated with tls_recv_packed: prefer tls_recv_packedn.
 def tls_send_packed(sock: Socket, data: List<&2, U32>) ->
   IO(Socket & Result<&1, &1, U32 & String, Unit>):
   import "./effs/tls_send_packed.c"
   import "./effs/tls_send_packed.js"
 
-# Receives at most max bytes as a List<&2, U32> of packed cells, four
-# bytes per cell (big-endian), handing the socket back. Four times fewer
-# cells than tls_recv_bytes for the same wire bytes.
+# Receives at most max bytes as cells of four bytes in big-endian order.
+# The groups start at the end of the buffer.
+# A 1..3 byte tail stays in the first cell, right-aligned.
+# The function does not return the byte count.
+# Deprecated: use tls_recv_packedn. It left-aligns the tail and returns the count.
 def tls_recv_packed(sock: Socket, max: U32) ->
   IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   import "./effs/tls_recv_packed.c"
   import "./effs/tls_recv_packed.js"
 
-# Receives at most max bytes as packed words plus the exact byte
-# count, the TLS twin of TCP.recv_packedn.
+# Receives at most max bytes as packed words and the exact count.
+# The groups start at the first byte.
+# A 1..3 byte tail stays in the last word, left-aligned.
 def tls_recv_packedn(sock: Socket, max: U32) ->
   IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>):
   import "./effs/tls_recv_packedn.c"

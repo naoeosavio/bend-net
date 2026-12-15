@@ -12,8 +12,10 @@
 # 7. The HEAD render prints the explicit length and no body.
 # 8. A handler Content-Length wins; without one, the body length is used.
 # 9. Non-hex byte in the size line is 400; 0x0FFFFFFF is not an overflow.
+# 10. req_len counts the bytes of an H1Req rope body.
+# 11. req_flat flattens the H1Req rope body to the original bytes.
 #
-# Golden 11.
+# Golden 13.
 import Base
 import ../../lib/http1.bend as HTTP1
 import ../../lib/http.bend as HTTP
@@ -55,6 +57,15 @@ def head_len_ok() -> U32:
 def step(s: String) -> HTTP.ChunkSt & HTTP.UnitOut:
   HTTP1.x_h1.chunk_unit(HTTP1.x_h1.chunk_step(HTTP1.x_h1.chunk_init(), HTTP.x_str_bytes(s)))
 
+def req_rope() -> HTTP1.H1Req:
+  HTTP1.H1Req{"POST", "/rope", Nil{}, HTTP.x_rope_of([HTTP.x_str_bytes("lo"), HTTP.x_str_bytes("hel")])}
+
+def req_len_ok() -> U32:
+  b2u(U32.is_eq(HTTP1.x_h1.req_len(req_rope()), 5))
+
+def req_flat_ok() -> U32:
+  b2u(U32.is_eq(HTTP.x_eq(HTTP1.x_h1.req_flat(req_rope()), HTTP.x_str_bytes("hello")), 1))
+
 def main() -> IO(U32):
   do IO<U32>:
     a : U32 = cl_bad("4294967296")
@@ -70,9 +81,11 @@ def main() -> IO(U32):
     i : U32 = b2u(U32.is_eq(HTTP1.x_h1.head_clen(Nil{}, HTTP.x_str_bytes("abc")), 3))
     j : U32 = bad_code(step("0g\r\n"), 400)
     k : U32 = b2u(U32.is_eq(HTTP1.x_h1.chunk_size.st(U32.is_gt(268435455, 268435455)), 7))
-    +total : U32 = (a + b + c + d + e + f + g + h + i + j + k : U32)
+    l : U32 = req_len_ok()
+    m : U32 = req_flat_ok()
+    +total : U32 = (a + b + c + d + e + f + g + h + i + j + k + l + m : U32)
     w : Unit <- IO.print(U32.show(total))
     z : Unit <- IO.die(Unit, 0, "")
     return total
 
-#|11
+#|13

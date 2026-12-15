@@ -37,7 +37,7 @@ law server:
   IO(Unit)
 
 def server(l):
-  HTTP1.server.stream.on_secure(~h, l, "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem")
+  HTTP1.server.stream.on_secure(~h, l, "tests/io/tls_test_cert.pem", "tests/io/tls_test_key.pem", False{})
 
 law listen_retry:
   for port: U32

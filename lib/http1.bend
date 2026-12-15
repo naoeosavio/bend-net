@@ -953,12 +953,6 @@ def x_h1.head_clen(+hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) -> U32:
 def x_h1.chunk_init() -> HTTP.ChunkSt:
   HTTP.ChunkSt{0, 0n, 0, Nil{}}
 
-def x_h1.chunk_st_of(+want: U32, +have: U32) -> U32:
-  Bool.pick(U32, U32.is_eq(want, have), 3, 2)
-
-def x_h1.chunk_rem_of(+want: U32, +have: U32) -> Nat:
-  U32.to_nat((want - have : U32))
-
 def x_h1.chunk_size.st(over: Bool) -> U32:
   match over:
     case True{}:
@@ -1080,11 +1074,13 @@ def x_h1.resp_flat(r: H1Resp) -> List<&2, U32>:
     case H1Resp{status, headers, body}:
       x_h1.rope_flat(body)
 
+# Counts the body bytes of the rope request.
 def x_h1.req_len(r: H1Req) -> U32:
   match r:
     case H1Req{method, path, headers, body}:
       HTTP.x_rope_len(body)
 
+# Flattens the rope body of the request to bytes.
 def x_h1.req_flat(r: H1Req) -> List<&2, U32>:
   match r:
     case H1Req{method, path, headers, body}:
@@ -1848,14 +1844,6 @@ def client.counts_out(got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>,
   (s, Done{((total, chunks), H1Resp{0, Nil{}, Nil{}}, rest)})
 
 @unsafe
-def client.stream.data_act2(+out: H1CliOut, +fin: Bool) -> U32:
-  match out:
-    case H1CliContinue{}:
-      Bool.pick(U32, fin, 1, 0)
-    case H1CliCancel{}:
-      2
-
-@unsafe
 def loop.client(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), ~H: H1CliEv -> H1CliOut, phase: U32, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +acc: List<&2, U32>, fuel: Nat, found: Bool, +method: String, +nbody: Bool, +chunked: Bool, +cl: U32, +pending: List<&2, U32>, +seen: U32, +cst: HTTP.ChunkSt, act: U32, out: HTTP.ChunkSt & H1Cut, +total: U32, +chunks: U32, hres: Result<&1, &1, U32 & String, HTTP.Head>, +px: H1Px) -> IO(Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>>):
   match phase:
     case 0:
@@ -2136,12 +2124,6 @@ def client.stream.oncep.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, 
 # lane with the native packed recv.
 def client.stream.once.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: H1CliEv -> H1CliOut, conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, +method: String, +path: String, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
   client.stream.oncep.conn(~recv, ~send, ~close, ~(s => m => x_h1.pack_recv(~recv, s, m)), ~H, conn, host, port, method, path, hs, body, H1Px{False{}, 0, Nil{}, 0})
-
-def client.stream.once_plain(~H: H1CliEv -> H1CliOut, +host: String, +port: U32, +method: String, +path: String, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>, packed: Bool) ->
-  IO(Result<&1, &1, U32 & String, U32 & U32>):
-  do IO<Result<&1, &1, U32 & String, U32 & U32>>:
-    conn : Result<&1, &1, U32 & String, Socket> <- client.connect(host, port)
-    client.stream.oncep.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~TCP.recv_packedn, ~H, conn, host, port, method, path, hs, body, x_h1.px_init(packed))
 
 def client.stream.once(~H: H1CliEv -> H1CliOut, +host: String, +port: U32, +method: String, +path: String, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>, packed: Bool) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
   do IO<Result<&1, &1, U32 & String, U32 & U32>>:
@@ -3095,31 +3077,39 @@ def server.stream.onpp.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U
   IO(Listener):
   server.conn(server.stream.run_packed(~recv, ~send, ~close, ~recvp, ~H), m)
 
+# Passes an accepted connection to the byte loop or the packed loop.
+def server.stream.serve(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), ~H: H1SrvEv -> H1SrvOut, m: Listener & Result<&1, &1, U32 & String, Socket>, packed: Bool) -> IO(Listener):
+  match packed:
+    case True{}:
+      server.stream.onpp.conn(~recv, ~send, ~close, ~recvp, ~H, m)
+    case False{}:
+      server.stream.onp.conn(~recv, ~send, ~close, ~recvp, ~H, m)
+
 def server.stream.once(~H: H1SrvEv -> H1SrvOut, l: Listener, packed: Bool) -> IO(Unit):
   do IO<Unit>:
     m : Listener & Result<&1, &1, U32 & String, Socket> <- server.accept(l)
-    l2 : Listener <- server.stream.onp.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~TCP.recv_packedn, ~H, m)
+    l2 : Listener <- server.stream.serve(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~TCP.recv_packedn, ~H, m, packed)
     return Unit{}
 
 def server.stream.once_secure(~H: H1SrvEv -> H1SrvOut, l: Listener, +cert: String, +key: String, packed: Bool) -> IO(Unit):
   do IO<Unit>:
     m : Listener & Result<&1, &1, U32 & String, Socket> <- server.accept_secure(l, cert, key)
-    l2 : Listener <- server.stream.onp.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, ~H, m)
+    l2 : Listener <- server.stream.serve(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, ~H, m, packed)
     return Unit{}
 
 @unsafe
-def server.stream.on(~H: H1SrvEv -> H1SrvOut, l: Listener, packed: Bool) -> IO(Unit):
+def server.stream.on(~H: H1SrvEv -> H1SrvOut, l: Listener, +packed: Bool) -> IO(Unit):
   do IO<Unit>:
     m : Listener & Result<&1, &1, U32 & String, Socket> <- server.accept(l)
-    l2 : Listener <- server.stream.onp.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~TCP.recv_packedn, ~H, m)
+    l2 : Listener <- server.stream.serve(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~TCP.recv_packedn, ~H, m, packed)
     z : Unit <- server.stream.on(~H, l2, packed)
     return z
 
 @unsafe
-def server.stream.on_secure(~H: H1SrvEv -> H1SrvOut, l: Listener, +cert: String, +key: String, packed: Bool) -> IO(Unit):
+def server.stream.on_secure(~H: H1SrvEv -> H1SrvOut, l: Listener, +cert: String, +key: String, +packed: Bool) -> IO(Unit):
   do IO<Unit>:
     m : Listener & Result<&1, &1, U32 & String, Socket> <- server.accept_secure(l, cert, key)
-    l2 : Listener <- server.stream.onp.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, ~H, m)
+    l2 : Listener <- server.stream.serve(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, ~H, m, packed)
     z : Unit <- server.stream.on_secure(~H, l2, cert, key, packed)
     return z
 

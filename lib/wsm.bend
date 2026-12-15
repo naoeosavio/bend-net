@@ -1096,13 +1096,6 @@ def wsm_is_op_ok(op: U32) -> Bool:
     case _:
       False{}
 
-def wsm_is_nil(bs: List<&2, U32>) -> Bool:
-  match bs:
-    case Nil{}:
-      True{}
-    case _ <> _:
-      False{}
-
 def wsm_finish_frame(ok: Bool, code: U32, fin: Bool, op: U32, +payload: List<&2, U32>) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
   match ok:
     case True{}:

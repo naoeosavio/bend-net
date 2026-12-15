@@ -15,8 +15,11 @@
 #   - request_insecure / request_bytes_insecure: POST echo over TLS.
 #   - request_insecure("", ...) and request_bytes_insecure(..., 0, ...):
 #     400 bad request before any dial.
+#   - fetch_response_insecure: the response lane over the no-verify dial.
+#   - client.on_secure, client.stream.once_secure and client.stream.on_secure:
+#     the verified dial refuses the self-signed cert with 614.
 #
-# Score: 13 lanes, golden 13.
+# Score: 17 lanes, golden 17.
 import Base
 import ../../lib/tcp.bend as TCP
 import ../../lib/http1.bend as HTTP1
@@ -231,6 +234,76 @@ def lane_request_bytes_verify(port):
       HTTP1.request_bytes(HOST(), port, "/echo", "POST", Nil{}, hello_bytes())
     IO.pure(U32, bytes_code(r, 614))
 
+
+def response_is(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>, +want: String) -> U32:
+  match r:
+    case Fail{e}:
+      0
+    case Done{+resp}:
+      weigh(Bool.and(U32.is_eq(HTTP1.x_h1.resp_status(resp), 200),
+        U32.is_eq(HTTP.x_eq(HTTP1.x_h1.resp_flat(resp), HTTP.x_str_bytes(want)), 1)), 1)
+
+def list_code(r: Result<&1, &1, U32 & String, List<&2, HTTP1.H1Resp>>, +want: U32) -> U32:
+  match r:
+    case Fail{e}:
+      code_is_go(e, want)
+    case Done{+rs}:
+      0
+
+def counts_code(r: Result<&1, &1, U32 & String, U32 & U32>, +want: U32) -> U32:
+  match r:
+    case Fail{e}:
+      code_is_go(e, want)
+    case Done{tc}:
+      0
+
+def h_continue(ev: HTTP1.H1CliEv) -> HTTP1.H1CliOut:
+  match ev:
+    case HTTP1.H1CliHead{head}:
+      HTTP1.H1CliContinue{}
+    case HTTP1.H1CliData{buf, len, fin}:
+      HTTP1.H1CliContinue{}
+
+law lane_response_insecure:
+  for port: U32
+  IO(U32)
+
+def lane_response_insecure(port):
+  do IO<U32>:
+    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <-
+      HTTP1.fetch_response_insecure(tls_url("/hello", port))
+    IO.pure(U32, response_is(r, hello()))
+
+law lane_client_on_secure:
+  for port: U32
+  IO(U32)
+
+def lane_client_on_secure(port):
+  do IO<U32>:
+    r : Result<&1, &1, U32 & String, List<&2, HTTP1.H1Resp>> <-
+      HTTP1.client.on_secure(HOST(), port, [HTTP.Request{"GET", "/hello", Nil{}, Nil{}}])
+    IO.pure(U32, list_code(r, 614))
+
+law lane_stream_once_secure:
+  for port: U32
+  IO(U32)
+
+def lane_stream_once_secure(port):
+  do IO<U32>:
+    r : Result<&1, &1, U32 & String, U32 & U32> <-
+      HTTP1.client.stream.once_secure(~h_continue, HOST(), port, "GET", "/hello", Nil{}, Nil{}, False{})
+    IO.pure(U32, counts_code(r, 614))
+
+law lane_stream_on_secure:
+  for port: U32
+  IO(U32)
+
+def lane_stream_on_secure(port):
+  do IO<U32>:
+    r : Result<&1, &1, U32 & String, U32 & U32> <-
+      HTTP1.client.stream.on_secure(~h_continue, HOST(), port, [HTTP.Request{"GET", "/hello", Nil{}, Nil{}}], False{})
+    IO.pure(U32, counts_code(r, 614))
+
 law lane_bad_host:
   IO(U32)
 
@@ -272,7 +345,11 @@ def lanes(plain, tls):
     +k : U32 <- lane_bad_host()
     +l : U32 <- lane_bad_port()
     +m : U32 <- lane_request_bytes_verify(tls)
-    IO.pure(U32, (a + (b + (c + (d + (e + (f + (g + (h + (i + (j + (k + (l + m))))))))))) : U32))
+    +n : U32 <- lane_response_insecure(tls)
+    +o : U32 <- lane_client_on_secure(tls)
+    +p : U32 <- lane_stream_once_secure(tls)
+    +q : U32 <- lane_stream_on_secure(tls)
+    IO.pure(U32, (a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p + q : U32))
 
 law server_plain:
   for l: Listener
@@ -352,4 +429,4 @@ def main():
   do IO<U32>:
     drive()
 
-#|13
+#|17

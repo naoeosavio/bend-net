@@ -47,26 +47,28 @@ def recv_bytes(sock: Socket, max: U32) ->
   import "./effs/tcp_recv_bytes.c"
   import "./effs/tcp_recv_bytes.js"
 
-# The same List<&2, U32> as send_bytes, four wire bytes per cell
-# (big-endian): the inverse of recv_packed. Not a byte list -- each cell
-# carries a packed word. A full socket parks until writable.
+# Sends each cell as four bytes in big-endian order.
+# The function does not accept a 1..3 byte tail.
+# Use send_bytes for a body with an exact byte size.
+# Deprecated with recv_packed: prefer recv_packedn.
 def send_packed(sock: Socket, data: List<&2, U32>) ->
   IO(Socket & Result<&1, &1, U32 & String, Unit>):
   import "./effs/tcp_send_packed.c"
   import "./effs/tcp_send_packed.js"
 
-# Receives at most max bytes as a List<&2, U32> of packed cells, four
-# bytes per cell (big-endian), handing the socket back; parks until the
-# socket is readable. Four times fewer cells than recv_bytes, so the walk
-# and the memory drop by four for the same wire bytes.
+# Receives at most max bytes as cells of four bytes in big-endian order.
+# The groups start at the end of the buffer.
+# A 1..3 byte tail stays in the first cell, right-aligned.
+# The function does not return the byte count.
+# Deprecated: use recv_packedn. It left-aligns the tail and returns the count.
 def recv_packed(sock: Socket, max: U32) ->
   IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   import "./effs/tcp_recv_packed.c"
   import "./effs/tcp_recv_packed.js"
 
-# Receives at most max bytes as packed words plus the exact byte
-# count. The count is the point: a short read's words alone cannot
-# say whether the read held 101 or 104 bytes.
+# Receives at most max bytes as packed words and the exact count.
+# The groups start at the first byte.
+# A 1..3 byte tail stays in the last word, left-aligned.
 def recv_packedn(sock: Socket, max: U32) ->
   IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>):
   import "./effs/tcp_recv_packedn.c"

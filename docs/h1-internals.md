@@ -392,7 +392,7 @@
 # plus the entry's close — there is no RST_STREAM on this lane. The
 # counts (total bytes, chunks delivered) are the same pair shape the H2
 # lane reports as (total, fins). The framing cut below is shared with
-# the upload lane (frame.next), so both sides cut one body one
+# the upload lane (frame.bnext), so both sides cut one body one
 # way.
 # ---------------------------------------------------------------------
 # Field projections: Bend has no field access, so a loop carrying a
@@ -682,7 +682,7 @@
 # the keep-alive seed, the close).
 # The whole-request keep-alive machine (TASK-085 phase 2, collect): one
 # request per ~B call, off the stream hot path. It shares the pure
-# substrate with the stream loop (split, head_err, frame.next,
+# substrate with the stream loop (split, head_err, frame.bnext,
 # chunk_step, safe_resp) and answers through the shared answer ladder.
 # What it owns is the reversed accumulator, the 2 MiB body cap and one
 # ~B call per request. The rejoin of the 101 lane re-seeds this machine,
@@ -745,183 +745,82 @@
 # and the conn arm. The named accepts mirror server.* with the upgrade
 # handler contract. `once` counts connections, not requests.
 
-## TASK-090 phase 4 — the reversed cut and the fragment accumulator
+## Current cut and body
 
-The text above describes the body path as it was before phase 4. Two
-notes are now out of date and this section replaces them.
+This section describes the current code in `lib/http1.bend` and `lib/http.bend`.
+Earlier sections keep old comments and can name removed functions.
 
-The CL cut (`frame.cl_cut`) no longer flattens. `x_h1.take_rest`
-already walks the buffer once and answers the cut reversed, so the cut
-is that reversed list: `Got.unit` leaves the cut in reverse order. The
-chunked codec follows the same rule: `x_h1.take_rev` stores each slice
-reversed in `ChunkSt.acc`, and `x_h1.chunk_close` joins them into the
-reversed body (`chunk_close.rev` flips the fragment list with a tail
-pass, `chunk_close.go` appends each reversed slice, also tail). So
-`Got.unit` is reversed for both framings, and it is the only contract
-change: `HTTP.UnitOut` itself keeps its shape.
+### Cut types
 
-The buffered loops (`loop.collect`, `loop.open`, `server.collect.answer`)
-and the client body readers (`client.bd`, `client.chunk`) keep their
-body accumulator as a list of reversed fragments, `List<List<U32>>`.
-The push is `chunk <> rev`, a cons: no copy. The one flatten is
-`x_h1.x_cat_frags` at the answer, one tail pass per byte. The copy
-count per byte of body is therefore:
+`H1Cut` has four variants: `H1Got`, `H1Need`, `H1End` and `H1Bad`.
+`H1Got{buf, len, whole, fin, rest}` separates the valid length from the body end.
+`whole` says that all of `buf` belongs to the body.
+`fin` says that this piece closes the body.
+`x_h1.cut_unit` turns `H1Got` into `HTTP.Got{buf, fin, rest}`.
+When `whole` is false, `cut_unit` cuts the prefix with `x_take32(len, buf)`.
+`H1Need{missing, rest}` becomes `HTTP.NeedMore{missing, rest}`.
+`H1End{rest}` becomes `HTTP.End{rest}`.
+`H1Bad{code, msg}` becomes `HTTP.Bad{code, msg}`.
 
-| path | before | after |
-|---|---|---|
-| server/client CL | 4 | 2 |
-| client/server chunked | 5 | 3 |
+### Framing selection
 
-(before: take_rest or x_take32 twice, the cut's x_cat, the x_rev_push,
-the answer's x_cat; after: the cut and the flatten.) The floor with a
-flat `Request.body`/`Response.body` is 1 copy, which needs the
-(carried_len) representation of the last fragment: the cut would hand
-back the buffer slice without copying and the flatten would stop at the
-declared length.
+`frame.bnext(chunked, cst, pending, cl, seen)` selects the codec from the framing.
+For chunked input, it calls `x_h1.chunk_step(cst, pending)`.
+For Content-Length input, it calls `frame.bcl_next(pending, cl, seen, ok)`.
+`frame.bcl_next` computes `need = cl - seen` and `have = x_len_upto(need, pending)`.
+`frame.bcl_arm` returns the whole buffer when `have < need`.
+`frame.bcl_fin` sets `whole` true for that cut and `fin` false.
+When `have = need`, `frame.bcl_arm` cuts the prefix and sets `whole` false.
+`frame.bcl_fin` sets `fin` true when `seen + got = cl`.
+`frame.bclp_next` serves the packed path with the count `plen`.
+It sets `whole` true when `have = plen` and `fin` when `seen + have = cl`.
 
-`client.bd` seeds its accumulator with `x_h1.take_rev(got0, rest)` and
-carries the bytes past the body in its `tail` parameter, so the answer
-does not trim with `x_take32` any more and the leftover reaches the
-keep-alive seed unchanged. Its completion test stays `need`.
+### Chunked codec
 
-The two STREAM lanes (`loop.server`, `loop.client`) keep the forward
-contract of their public event: `H1ReqData.chunk` and
-`HTTP.StreamData.chunk` still arrive in order, because the handler
-builds its own accumulator. Each stream lane pays the one `x_cat` that
-restores the order of the cut, which is the copy the buffered lanes
-saved; their `rev` stays a flat reversed list.
+`HTTP.ChunkSt{st, rem, size, acc}` holds the state.
+`x_h1.chunk_step` reads the size line, the CRLF, the payload and the terminator.
+State 2 calls `x_h1.chunk_payload`.
+`x_h1.chunk_payload.go` walks the payload once.
+When the buffer ends inside the payload, it returns `H1Got` with `whole` true and `fin` false.
+When the buffer passes the chunk end, it returns `H1Got` with `whole` false and `rest` at the next byte.
+`x_h1.size_step` limits the size to `0x0FFFFFFF` and uses state 9 for bad lines.
+`x_h1.hex_dig` accepts 0-9, A-F and a-f.
+`x_h1.chunk_unit` converts the step into `HTTP.UnitOut`.
+State 6 consumes the final CRLF and returns `H1End`.
+An extra byte after the terminator becomes `H1Bad{400, "bad chunked"}`.
 
-Bend rules this shape needs, for the next reader:
+### Packed leaves and rope
 
-- `xs <> ys` is a cons ONLY when `xs` is the element type of `ys`;
-  two flat lists do not concat with `<>` (use `List.append`). That is
-  what makes the fragment push free.
-- A joint match lists its params in declaration order (`match a b`),
-  and a nested match over two params needs `@unsafe`.
-- `x_h1.chunk_close` must stay tail-recursive: a peer can send 2 MiB
-  of 1-byte chunks, so the fragment count is unbounded by the body cap.
+`HTTP.Bytes{buf, len, whole, packed}` is a view of bytes or words.
+`len` counts bytes in both cases.
+`packed` true means four bytes per cell in big-endian order.
+`HTTP.x_pack32` packs one chunk and keeps the exact size.
+`HTTP.x_unpack32` unpacks `len` bytes and respects a 1..3 byte tail.
+`HTTP.x_rope_cat` flattens a rope in reverse order with one pass per byte.
+`HTTP.x_rope_of` builds a rope from fragments in the same reverse order.
+`H1Resp.body` and `H1Req.body` are ropes of `HTTP.Bytes`.
+`x_h1.rope_flat` flattens a response rope.
+`x_h1.resp_flat` and `x_h1.req_flat` return bytes.
+`x_h1.req_len` counts the request body bytes without a flatten pass.
+`x_h1.req_http` converts an `H1Req` into the legacy `HTTP.Request`.
+The Content-Length client accumulates packed leaves in `client.bd`.
+The chunked client packs each piece in `client.chunk`.
+The server stream and the client stream use `H1Px` to switch between bytes and words.
+`H1Px{pw, pl, words, n}` holds the mode, the pending bytes and the last packed recv result.
+`x_h1.px_init`, `x_h1.px_of`, `x_h1.px_of_leaf` and `x_h1.cross32` maintain this lane.
+`server.stream.serve` selects `server.stream.onp.conn` or `server.stream.onpp.conn`.
+The entries `once`, `once_secure`, `on` and `on_secure` pass `packed` to this selection.
 
-## TASK-090 phase 4, second round — the forward cut and the 128 MiB cap
+### Limits and buffers
 
-The text above describes the body path before this round. Three things
-changed and this section replaces the older paragraphs.
+`x_h1.head_max()` is 16384 bytes; above this value the server answers 431.
+`x_h1.cli_head_max()` is 65536 bytes; above this value the client answers 413.
+`x_h1.body_max()` is 134217728 bytes and `x_h1.body_fuel()` is 8200n.
+The buffered lanes store the body in a rope.
+The stream lanes store one chunk and do not limit the body by the memory cap.
+A long head line fails with 400 "line too long".
 
-**The cut is forward, not reversed.** `x_h1.take_rest` keeps the source
-list. When the walk runs out (the buffer holds fewer bytes than the body
-still needs) it answers that buffer itself, untouched and in order. Only
-a buffer that straddles the body end is cut, and its reversed prefix is
-turned back with one `x_cat` inside `frame.cl_fin.go`. `x_h1.unrev`
-picks the arm from `rest` being empty. So `frame.next` now hands a
-FORWARD chunk for content-length, and the copy count for a buffer wholly
-inside the body is zero.
+### History
 
-**The fragment accumulators follow that order.** The buffered lanes
-(`loop.collect`, `loop.open`, `client.bd`) store forward fragments and
-join them with `x_h1.chunk_close.go`, one tail pass. The chunked codec
-still answers a reversed unit (`chunk_step` -> `chunk_close`), so
-`x_h1.body_cat(chunked, frags)` picks the join: `x_cat_frags` for the
-reversed chunked fragments, `chunk_close.go` for the forward
-content-length ones. `frame.fwd(chunked, chunk)` does the same for the
-two STREAM lanes, which keep the forward contract of the public events.
-`client.bd` takes its cut through `frame.cl_cut` in a new phase 2, so
-its body path is one copy (the join) like the server's.
-
-`x_h1.take_rev` stays: the chunked decoder stores reversed slices and
-the chunked join needs them that way.
-
-**Caps.** `x_h1.body_max()` is 134217728 (128 MiB) and
-`x_h1.body_fuel()` is 8200n, so the buffered lanes accept a 128 MiB
-body; the client lanes seed their read counter from `body_fuel()` too
-(the head keeps its own 64 KiB gate). The STREAM lanes stay uncapped:
-they hold one chunk, and `fuel` only counts head reads there.
-A body's memory is the whole point: the runtime costs about 150 bytes of
-RSS per body byte (measured: 128 MiB in one `List<U32>` = 19,9 GiB), and
-a buffered body is the fragments plus the flat answer, so:
-
-| body | RSS measured |
-|---|---|
-| 16 MiB | 4,2 GiB |
-| 32 MiB | 8,7 GiB |
-| 64 MiB | 14,4 GiB |
-
-128 MiB needs about 29 GiB of free RAM. The cap allows it; the machine
-decides. That is why the over-cap tests now declare the length in the
-head: proving the mid-body 413 needs 128 MiB on the wire.
-
-**Where the time goes now.** A raw TCP pump (no HTTP) moves 64 MiB in
-15,5 s on this box: the native `recv_bytes` builds one cons cell per
-byte and `send_bytes` packs one, so the transport, not the H1 code, is
-the floor. The H1 stream lane adds about 20% over that floor (it reads
-the chunk once to count it); the buffered lanes add the one join pass.
-
-## RSS: the interpreter is the peak, not the lane
-
-Measured on the same box, 1 GiB of body, 16 KiB chunks. The STREAM lane
-holds one chunk, so its live set is 16 KiB. Two ways to run the same
-program:
-
-| 1 GiB stream | time | peak RSS |
-|---|---|---|
-| `bend file.bend` (compile + interpreted run), download | 314,6 s | 4,34 GB |
-| `bend file.bend` (compile + interpreted run), upload | 322,1 s | 4,00 GB |
-| `bend file.bend -o bin`, download | 52,2 s | **6,7 MB** |
-| `bend file.bend -o bin`, upload | 48,3 s | **6,7 MB** |
-| Node, same shape, download | 1,24 s | 93,6 MB |
-| Node, same shape, upload | 0,79 s | 80,8 MB |
-
-The 6,7 MB does not move between 64 MiB and 1 GiB: that is the proof
-that the lane stores nothing. The interpreted 4,34 GB decomposes into
-1,33 GB of compilation (`bend lib/http1.bend --check-only` measures it
-alone; `bend` compiles before it runs and never gives that memory back)
-plus the interpreter's heap: it builds the received bytes as interpreter
-cons cells and grows the heap in steps instead of returning it. The
-curve: 3 MB, 1,36 GB at 5 s (the compiler), 2,54 GB at 10 s, then a slow
-creep to 4,3 GB. The same program at 1 MiB peaks at 1,59 GB, at 64 MiB
-at 2,62 GB: the growth is sublinear in the body, so it is a heap
-high-water, not storage. A raw TCP pump with no HTTP (`recv_bytes` +
-`send_bytes` in a loop, interpreted) peaks at 0,68 GB for the same 1 GiB,
-and at 308 MB compiled.
-
-The buffered lane DOES store the body, and its RSS is linear in it:
-
-| buffered download | time | peak RSS |
-|---|---|---|
-| interpreted 64 MiB | 22,6 s | 10,6 GB |
-| interpreted 128 MiB | (killed at 85%) | 24,1 GB |
-| **compiled 64 MiB** | 2,88 s | 1,58 GB |
-| **compiled 128 MiB** | 5,87 s | **3,15 GB** |
-| Node, 1 GiB collected and joined | 2,07 s | 2,18 GB |
-
-The compiled 24,6 B per body byte is the representation: the fragments
-(the receive's cons cells) plus the one flat join, so twice a cons cell.
-Node pays 2,18 GB for 1 GiB because a Buffer is one contiguous
-allocation. Under the interpreter the same 128 MiB needs about 28 GB,
-which is why the cap looked unreachable: it is the interpreter's
-representation, not the lane.
-
-So: the wire cost of the stream lane is one recv cons per byte plus one
-send pack per byte (both native, `lib/effs/`), which a compiled binary
-does at 20,6 MB/s with a 6,7 MB working set. The framing code adds
-nothing to that.
-
-**The chunked decoder emits each payload piece as it arrives.** State 2
-used to slice the payload into a reversed fragment and keep it until the
-chunk ended; `x_h1.chunk_piece` now answers the piece at once. A buffer
-that is entirely payload rides through with no copy; the one buffer that
-holds the chunk end is cut with `x_take32` (two passes, bounded by a
-recv). State 8 (the peek that used to answer the whole accumulated
-chunk) is gone: after the payload CRLF the next byte is the next size
-line or the trailer end, which state 0 already routes, and the lanes
-answer on `HTTP.End`. So a 256 MB chunk no longer accumulates before the
-first event, and `x_h1.take_rev`, `x_h1.chunk_close` (all three defs),
-`x_h1.x_cat_frags` and `frame.fwd` are deleted: both framings now hand
-forward fragments and the only join is `x_h1.frag_join`.
-
-The trade-off, measured in process: for a chunk that fits whole in one
-buffer (the shape `ck_cost` builds) every chunk is a prefix cut, so the
-path costs two passes per byte where the reversed-fragment version cost
-one plus the un-reverse. For chunks larger than a recv (what a real
-chunked stream looks like) every interior buffer is a pass-through, so
-the cost is the join-only path. The code pays the boundary case to stop
-holding whole chunks.
-```
+The old cut names do not exist in the current code.
+The history of these changes is in `tasks/task-090-http1-2500-linhas.md` and `tasks/task-092-optimizations-buffered-stream.md`.
