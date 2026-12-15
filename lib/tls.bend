@@ -164,6 +164,13 @@ def tls_recv_packed(sock: Socket, max: U32) ->
   import "./effs/tls_recv_packed.c"
   import "./effs/tls_recv_packed.js"
 
+# Receives at most max bytes as packed words plus the exact byte
+# count, the TLS twin of TCP.recv_packedn.
+def tls_recv_packedn(sock: Socket, max: U32) ->
+  IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>):
+  import "./effs/tls_recv_packedn.c"
+  import "./effs/tls_recv_packedn.js"
+
 # Receives at most max bytes over the TLS socket as a byte list, handing
 # it back; parks on the underlying fd when OpenSSL wants more IO.
 def tls_recv_bytes(sock: Socket, max: U32) ->

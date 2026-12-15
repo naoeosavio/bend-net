@@ -70,6 +70,9 @@ lib/effs/tls_close.js:generic=declared: OpenSSL por bun:ffi -- nao ha API generi
 lib/effs/tls_connect.js:reuse=declared: os twins que handshakeiam ficam separados por decisao (o merge foi revertido); cada um carrega o seu tls_rt(), e tls_close nao carrega nada
 lib/effs/tls_recv_bytes.js:reuse=declared: os twins que handshakeiam ficam separados por decisao (o merge foi revertido); cada um carrega o seu tls_rt(), e tls_close nao carrega nada
 lib/effs/tls_send_bytes.js:reuse=declared: os twins que handshakeiam ficam separados por decisao (o merge foi revertido); cada um carrega o seu tls_rt(), e tls_close nao carrega nada
+lib/effs/tls_recv_packed.js:reuse=declared: o twin packed segue a mesma separacao dos twins que handshakeiam; cada um carrega o seu tls_rt()
+lib/effs/tls_send_packed.js:reuse=declared: o twin packed segue a mesma separacao dos twins que handshakeiam; cada um carrega o seu tls_rt()
+lib/effs/tls_recv_packedn.js:reuse=declared: o twin packed com contagem segue a mesma separacao dos twins que handshakeiam; cada um carrega o seu tls_rt()
 "
 
 # Reports one divergence: a debt when the default mode knows it, a failure

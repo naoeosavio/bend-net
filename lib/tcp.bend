@@ -64,6 +64,14 @@ def recv_packed(sock: Socket, max: U32) ->
   import "./effs/tcp_recv_packed.c"
   import "./effs/tcp_recv_packed.js"
 
+# Receives at most max bytes as packed words plus the exact byte
+# count. The count is the point: a short read's words alone cannot
+# say whether the read held 101 or 104 bytes.
+def recv_packedn(sock: Socket, max: U32) ->
+  IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>):
+  import "./effs/tcp_recv_packedn.c"
+  import "./effs/tcp_recv_packedn.js"
+
 # Resolve-then-connect dial: resolve the name first, then connect to the
 # IPv4. Base's TCP.connect wants the dotted quad — handing it the NAME is
 # EINVAL 22 — while the name still rides the caller's Host header (the H1

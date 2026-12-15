@@ -614,82 +614,69 @@ type SrvOut is Data:
 type Bytes is Data:
   Bytes{buf: List<&2, U32>, len: U32, whole: Bool, packed: Bool}
 
-def x_pack32.carry(fill: U32, +cur: U32) -> List<&2, U32>:
-  match fill:
-    case 0:
-      Nil{}
-    case 1:
-      [cur]
-    case 2:
-      [U32.and(U32.shrn(cur, 8n), 255), U32.and(cur, 255)]
-    case _:
-      [U32.and(U32.shrn(cur, 16n), 255), U32.and(U32.shrn(cur, 8n), 255), U32.and(cur, 255)]
-
-def x_pack32.go(+bs: List<&2, U32>, +cur: U32, +fill: U32, +acc: List<&2, U32>) -> List<&2, U32> & List<&2, U32>:
+# Packs `bs` in groups of four bytes, one match per word (the fill
+# walk paid one match and one multiply per byte instead). Words pile
+# reversed in the accumulator and one x_cat at the end turns them
+# forward. The count rides along in U32, so no second walk measures
+# the chunk. The result is the reversed words, the exact byte count
+# and the 0..3 tail bytes, if any.
+def x_pack32.go(+bs: List<&2, U32>, +acc: List<&2, U32>, +n: U32) -> List<&2, U32> & U32 & List<&2, U32>:
   match bs:
     case Nil{}:
-      (x_cat(acc), x_pack32.carry(fill, cur))
-    case b <> t:
-      match fill:
-        case 0:
-          x_pack32.go(t, b, 1, acc)
-        case 1:
-          x_pack32.go(t, (cur * 256 + b : U32), 2, acc)
-        case 2:
-          x_pack32.go(t, (cur * 256 + b : U32), 3, acc)
-        case _:
-          x_pack32.go(t, 0, 0, (cur * 256 + b : U32) <> acc)
-
-# The full words of `bs` plus the 0..3 tail bytes that do not fill the
-# last word yet. The word walk is the only pass; the tail rides as
-# bytes so a caller can carry it into the next chunk.
-def x_pack32.parts(+bs: List<&2, U32>) -> List<&2, U32> & List<&2, U32>:
-  x_pack32.go(bs, 0, 0, Nil{})
+      (acc, n, Nil{})
+    case b0 <> Nil{}:
+      (acc, (n + 1 : U32), [b0])
+    case b0 <> b1 <> Nil{}:
+      (acc, (n + 2 : U32), [b0, b1])
+    case b0 <> b1 <> b2 <> Nil{}:
+      (acc, (n + 3 : U32), [b0, b1, b2])
+    case b0 <> b1 <> b2 <> b3 <> t:
+      x_pack32.go(t, (b0 * 16777216 + b1 * 65536 + b2 * 256 + b3 : U32) <> acc, (n + 4 : U32))
 
 def x_pack32.top(+carry: List<&2, U32>) -> U32:
   match carry:
     case b0 <> Nil{}:
       (b0 * 16777216 : U32)
     case b0 <> b1 <> Nil{}:
-      (b0 * 65536 + b1 * 256 : U32)
+      (b0 * 16777216 + b1 * 65536 : U32)
     case b0 <> b1 <> b2 <> Nil{}:
       (b0 * 16777216 + b1 * 65536 + b2 * 256 : U32)
     case _:
       0
 
-def x_pack32.leaf(pk: List<&2, U32> & List<&2, U32>, +n: U32) -> Bytes:
+def x_pack32.leaf(pk: List<&2, U32> & U32 & List<&2, U32>) -> Bytes:
   match pk:
-    case (words, carry):
+    case (words, n, carry):
       match carry:
         case Nil{}:
-          Bytes{words, n, True{}, True{}}
+          Bytes{x_cat(words), n, True{}, True{}}
         case _ <> _:
-          Bytes{List.append(&2, U32, words, x_pack32.top(carry) <> Nil{}), n, True{}, True{}}
+          Bytes{x_cat(x_pack32.top(carry) <> words), n, True{}, True{}}
 
 # One chunk as a packed leaf: the words of `bs` with `len` counting the
 # bytes of `bs` exactly, tail word included when the size needs one.
 def x_pack32(+bs: List<&2, U32>) -> Bytes:
-  x_pack32.leaf(x_pack32.parts(bs), x_len32(bs))
+  x_pack32.leaf(x_pack32.go(bs, Nil{}, 0))
 
-def x_unpack32.last(r: U32, +w: U32) -> List<&2, U32>:
+def x_unpack32.last(r: U32, +w: U32, +acc: List<&2, U32>) -> List<&2, U32>:
   match r:
     case 0:
-      x_be32(w)
+      (U32.and(w, 255) <> U32.and(U32.shrn(w, 8n), 255) <> U32.and(U32.shrn(w, 16n), 255) <> U32.and(U32.shrn(w, 24n), 255) <> acc)
     case 1:
-      [U32.and(U32.shrn(w, 24n), 255)]
+      (U32.and(U32.shrn(w, 24n), 255) <> acc)
     case 2:
-      [U32.and(U32.shrn(w, 24n), 255), U32.and(U32.shrn(w, 16n), 255)]
+      (U32.and(U32.shrn(w, 16n), 255) <> U32.and(U32.shrn(w, 24n), 255) <> acc)
     case _:
-      [U32.and(U32.shrn(w, 24n), 255), U32.and(U32.shrn(w, 16n), 255), U32.and(U32.shrn(w, 8n), 255)]
+      (U32.and(U32.shrn(w, 8n), 255) <> U32.and(U32.shrn(w, 16n), 255) <> U32.and(U32.shrn(w, 24n), 255) <> acc)
 
 def x_unpack32.go(+ws: List<&2, U32>, +r: U32, +acc: List<&2, U32>) -> List<&2, U32>:
   match ws:
     case Nil{}:
       x_cat(acc)
     case w <> Nil{}:
-      x_unpack32.go(Nil{}, r, x_cat.go(x_unpack32.last(r, w), acc))
+      x_unpack32.go(Nil{}, r, x_unpack32.last(r, w, acc))
     case w <> t:
-      x_unpack32.go(t, r, x_cat.go(x_be32(w), acc))
+      x_unpack32.go(t, r, (U32.and(w, 255) <> U32.and(U32.shrn(w, 8n), 255) <> U32.and(U32.shrn(w, 16n), 255) <> U32.and(U32.shrn(w, 24n), 255) <> acc))
 
 # The words a packed view of `len` bytes uses: the whole buffer, or the
 # first ceil(len/4) words when the view cuts the buffer.
