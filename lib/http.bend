@@ -692,6 +692,22 @@ def x_unpack32.words(+len: U32, whole: Bool, +buf: List<&2, U32>) -> List<&2, U3
 def x_unpack32(+n: U32, +ws: List<&2, U32>) -> List<&2, U32>:
   x_unpack32.go(ws, U32.mod(n, 4), Nil{})
 
+def x_unpack32.onto.go(+ws: List<&2, U32>, +r: U32, +acc: List<&2, U32>) -> List<&2, U32>:
+  match ws:
+    case Nil{}:
+      acc
+    case w <> Nil{}:
+      x_unpack32.onto.go(Nil{}, r, x_unpack32.last(r, w, acc))
+    case w <> t:
+      x_unpack32.onto.go(t, r, (U32.and(w, 255) <> U32.and(U32.shrn(w, 8n), 255) <> U32.and(U32.shrn(w, 16n), 255) <> U32.and(U32.shrn(w, 24n), 255) <> acc))
+
+# Pushes the reversed wire bytes of `n` packed bytes in `ws` onto
+# `acc`, with no closing reverse: the rope flatten below keeps one
+# reversed accumulator for the whole rope and reverses once at the
+# end, instead of reversing and appending leaf by leaf.
+def x_unpack32.onto(+n: U32, +ws: List<&2, U32>, +acc: List<&2, U32>) -> List<&2, U32>:
+  x_unpack32.onto.go(ws, U32.mod(n, 4), acc)
+
 def x_rope_len.go(+rope: List<&2, Bytes>, acc: U32) -> U32:
   match rope:
     case Nil{}:
@@ -704,32 +720,36 @@ def x_rope_len.go(+rope: List<&2, Bytes>, acc: U32) -> U32:
 def x_rope_len(+rope: List<&2, Bytes>) -> U32:
   x_rope_len.go(rope, 0)
 
-def x_rope_cat.leaf(+buf: List<&2, U32>, +len: U32, whole: Bool, +packed: Bool) -> List<&2, U32>:
+def x_rope_cat.leaf_rev(+buf: List<&2, U32>, +len: U32, whole: Bool, +packed: Bool, +acc: List<&2, U32>) -> List<&2, U32>:
   match whole:
     case True{}:
       match packed:
         case True{}:
-          x_unpack32(len, buf)
+          x_unpack32.onto(len, buf, acc)
         case False{}:
-          buf
+          x_cat.go(buf, acc)
     case False{}:
       match packed:
         case True{}:
-          x_unpack32(len, x_unpack32.words(len, False{}, buf))
+          x_unpack32.onto(len, x_unpack32.words(len, False{}, buf), acc)
         case False{}:
-          x_take32(len, buf)
+          x_cat.go(x_take32(len, buf), acc)
 
+# The accumulator rides reversed: each leaf (oldest first) pushes
+# its reversed bytes, and one x_cat at the end turns the whole rope
+# forward. The old form unpacked and appended leaf by leaf, three
+# passes per byte at the flatten edge.
 def x_rope_cat.go(+rope: List<&2, Bytes>, acc: List<&2, U32>) -> List<&2, U32>:
   match rope:
     case Nil{}:
-      acc
+      x_cat(acc)
     case b <> t:
       match b:
         case Bytes{buf, len, whole, packed}:
-          x_rope_cat.go(t, List.append(&2, U32, x_rope_cat.leaf(buf, len, whole, packed), acc))
+          x_rope_cat.go(t, x_rope_cat.leaf_rev(buf, len, whole, packed, acc))
 
 def x_rope_cat(+rope: List<&2, Bytes>) -> List<&2, U32>:
-  x_rope_cat.go(rope, Nil{})
+  x_rope_cat.go(List.reverse(&2, Bytes, rope), Nil{})
 
 def x_rope_of.go(+frags: List<&2, List<&2, U32>>, acc: List<&2, Bytes>) -> List<&2, Bytes>:
   match frags:
