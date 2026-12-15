@@ -1013,6 +1013,13 @@ type H1CliOut is Data:
 type H1Resp is Data:
   H1Resp{status: U32, headers: List<&2, HTTP.Hdr>, body: List<&2, HTTP.Bytes>}
 
+# The buffered request as the accumulation lanes hand it over: the
+# body rides as a rope of packed leaves, with no flatten pass. The
+# old handler type (HTTP.Request with a flat body) keeps working
+# through x_h1.req_http, which flattens once per request.
+type H1Req is Data:
+  H1Req{method: String, path: String, headers: List<&2, HTTP.Hdr>, body: List<&2, HTTP.Bytes>}
+
 def x_h1.resp_status(r: H1Resp) -> U32:
   match r:
     case H1Resp{status, headers, body}:
@@ -1065,6 +1072,21 @@ def x_h1.resp_flat(r: H1Resp) -> List<&2, U32>:
   match r:
     case H1Resp{status, headers, body}:
       x_h1.rope_flat(body)
+
+def x_h1.req_len(r: H1Req) -> U32:
+  match r:
+    case H1Req{method, path, headers, body}:
+      HTTP.x_rope_len(body)
+
+def x_h1.req_flat(r: H1Req) -> List<&2, U32>:
+  match r:
+    case H1Req{method, path, headers, body}:
+      x_h1.rope_flat(body)
+
+def x_h1.req_http(~B: HTTP.Request -> H1Resp, r: H1Req) -> H1Resp:
+  match r:
+    case H1Req{method, path, headers, body}:
+      B(HTTP.Request{method, path, headers, x_h1.rope_flat(body)})
 
 def x_h1.resp_raw(r: Result<&1, &1, U32 & String, H1Resp>) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   match r:
@@ -2534,11 +2556,11 @@ def server.respond(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & Stri
         case _:
           server.respond.normal(~recv, ~send, ~close, String.eq(method, "HEAD"), sock, status, headers, x_h1.rope_flat(body), keep, rest)
 
-def server.answer(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: HTTP.Request -> H1Resp, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +req: HTTP.Request, keep: Bool, +rest: List<&2, U32>) ->
+def server.answer(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: H1Req -> H1Resp, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +req: H1Req, keep: Bool, +rest: List<&2, U32>) ->
   IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   (s, r) = got
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case H1Req{+method, +path, +headers, +body}:
       server.respond(~recv, ~send, ~close, s, method, server.safe_resp(H(req)), keep, rest)
 
 def server.collect.head_go(nbody: Bool, chunked: Bool, +cl: U32) -> U32:
@@ -2585,12 +2607,12 @@ def x_h1.cross_leaf(over: Bool, +rem: U32, +words: List<&2, U32>, +n: U32) -> HT
     case False{}:
       (HTTP.Bytes{words, n, True{}, True{}}, Nil{})
 
-def server.collect.answer(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~B: HTTP.Request -> H1Resp, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +m: String, +p: String, +hs: List<&2, HTTP.Hdr>, head: Result<&1, &1, U32 & String, HTTP.H1Head> & List<&2, U32>, rev: List<&2, HTTP.Bytes>, +rest: List<&2, U32>, +chunked: Bool) ->
+def server.collect.answer(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~B: H1Req -> H1Resp, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +m: String, +p: String, +hs: List<&2, HTTP.Hdr>, head: Result<&1, &1, U32 & String, HTTP.H1Head> & List<&2, U32>, rev: List<&2, HTTP.Bytes>, +rest: List<&2, U32>, +chunked: Bool) ->
   IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
-  server.answer(~recv, ~send, ~close, ~B, got, HTTP.Request{m, p, hs, x_h1.rope_flat(rev)}, x_h1.keep_open(head, hs), rest)
+  server.answer(~recv, ~send, ~close, ~B, got, H1Req{m, p, hs, rev}, x_h1.keep_open(head, hs), rest)
 
 @unsafe
-def loop.collect(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), ~B: HTTP.Request -> H1Resp, phase: U32, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +acc: List<&2, U32>, fuel: Nat, found: Bool, +nbody: Bool, +chunked: Bool, +cl: U32, +pending: List<&2, U32>, +seen: U32, +cst: HTTP.ChunkSt, ans: U32 & List<&2, U32> & H1Resp, out: HTTP.ChunkSt & HTTP.UnitOut, +head: Result<&1, &1, U32 & String, HTTP.H1Head> & List<&2, U32>, +rev: List<&2, HTTP.Bytes>, +m: String, +p: String, +hs: List<&2, HTTP.Hdr>, +pk: List<&2, U32> & U32, +lf: HTTP.Bytes & List<&2, U32>) -> IO(Unit):
+def loop.collect(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), ~B: H1Req -> H1Resp, phase: U32, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +acc: List<&2, U32>, fuel: Nat, found: Bool, +nbody: Bool, +chunked: Bool, +cl: U32, +pending: List<&2, U32>, +seen: U32, +cst: HTTP.ChunkSt, ans: U32 & List<&2, U32> & H1Resp, out: HTTP.ChunkSt & HTTP.UnitOut, +head: Result<&1, &1, U32 & String, HTTP.H1Head> & List<&2, U32>, +rev: List<&2, HTTP.Bytes>, +m: String, +p: String, +hs: List<&2, HTTP.Hdr>, +pk: List<&2, U32> & U32, +lf: HTTP.Bytes & List<&2, U32>) -> IO(Unit):
   match phase:
     case 0:
       (s0, r0) = got
@@ -2886,7 +2908,7 @@ def server.stream.on.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32
   IO(Listener):
   server.conn(~(sock => loop.server(~recv, ~send, ~close, ~H, 0, (sock, Done{Nil{}}), Nil{}, 64n, False{}, False{}, False{}, 0, Nil{}, 0, x_h1.chunk_init(), server.stream.no_ans(), (x_h1.chunk_init(), H1End{Nil{}}), server.stream.no_head(), Nil{}, "", "", Nil{})), m)
 
-def server.collect.onp.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), ~B: HTTP.Request -> H1Resp, m: Listener & Result<&1, &1, U32 & String, Socket>) ->
+def server.collect.onp.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), ~B: H1Req -> H1Resp, m: Listener & Result<&1, &1, U32 & String, Socket>) ->
   IO(Listener):
   server.conn(~(sock => loop.collect(~recv, ~send, ~close, ~recvp, ~B, 0, (sock, Done{Nil{}}), Nil{}, x_h1.body_fuel(), False{}, False{}, False{}, 0, Nil{}, 0, x_h1.chunk_init(), server.stream.no_ans(), (x_h1.chunk_init(), HTTP.End{Nil{}}), server.stream.no_head(), Nil{}, "", "", Nil{}, (Nil{}, 0), (HTTP.Bytes{Nil{}, 0, True{}, True{}}, Nil{}))), m)
 
@@ -2929,25 +2951,25 @@ def server.stream.on_secure(~H: H1SrvEv -> H1SrvOut, l: Listener, +cert: String,
 # lane with the native packed recv.
 def server.collect.on.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~B: HTTP.Request -> H1Resp, m: Listener & Result<&1, &1, U32 & String, Socket>) ->
   IO(Listener):
-  server.collect.onp.conn(~recv, ~send, ~close, ~(s => m => x_h1.pack_recv(~recv, s, m)), ~B, m)
+  server.collect.onp.conn(~recv, ~send, ~close, ~(s => m => x_h1.pack_recv(~recv, s, m)), ~(req => x_h1.req_http(~B, req)), m)
 
 def server.once(~B: HTTP.Request -> H1Resp, l: Listener) -> IO(Unit):
   do IO<Unit>:
     m : Listener & Result<&1, &1, U32 & String, Socket> <- server.accept(l)
-    l2 : Listener <- server.collect.onp.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~TCP.recv_packedn, ~B, m)
+    l2 : Listener <- server.collect.onp.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~TCP.recv_packedn, ~(req => x_h1.req_http(~B, req)), m)
     return Unit{}
 
 def server.once_secure(~B: HTTP.Request -> H1Resp, l: Listener, +cert: String, +key: String) -> IO(Unit):
   do IO<Unit>:
     m : Listener & Result<&1, &1, U32 & String, Socket> <- server.accept_secure(l, cert, key)
-    l2 : Listener <- server.collect.onp.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, ~B, m)
+    l2 : Listener <- server.collect.onp.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, ~(req => x_h1.req_http(~B, req)), m)
     return Unit{}
 
 @unsafe
 def server.on(~B: HTTP.Request -> H1Resp, l: Listener) -> IO(Unit):
   do IO<Unit>:
     m : Listener & Result<&1, &1, U32 & String, Socket> <- server.accept(l)
-    l2 : Listener <- server.collect.onp.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~TCP.recv_packedn, ~B, m)
+    l2 : Listener <- server.collect.onp.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~TCP.recv_packedn, ~(req => x_h1.req_http(~B, req)), m)
     z : Unit <- server.on(~B, l2)
     return z
 
@@ -2955,8 +2977,36 @@ def server.on(~B: HTTP.Request -> H1Resp, l: Listener) -> IO(Unit):
 def server.on_secure(~B: HTTP.Request -> H1Resp, l: Listener, +cert: String, +key: String) -> IO(Unit):
   do IO<Unit>:
     m : Listener & Result<&1, &1, U32 & String, Socket> <- server.accept_secure(l, cert, key)
-    l2 : Listener <- server.collect.onp.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, ~B, m)
+    l2 : Listener <- server.collect.onp.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, ~(req => x_h1.req_http(~B, req)), m)
     z : Unit <- server.on_secure(~B, l2, cert, key)
+    return z
+
+def server.once_rope(~B: H1Req -> H1Resp, l: Listener) -> IO(Unit):
+  do IO<Unit>:
+    m : Listener & Result<&1, &1, U32 & String, Socket> <- server.accept(l)
+    l2 : Listener <- server.collect.onp.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~TCP.recv_packedn, ~B, m)
+    return Unit{}
+
+def server.once_rope_secure(~B: H1Req -> H1Resp, l: Listener, +cert: String, +key: String) -> IO(Unit):
+  do IO<Unit>:
+    m : Listener & Result<&1, &1, U32 & String, Socket> <- server.accept_secure(l, cert, key)
+    l2 : Listener <- server.collect.onp.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, ~B, m)
+    return Unit{}
+
+@unsafe
+def server.on_rope(~B: H1Req -> H1Resp, l: Listener) -> IO(Unit):
+  do IO<Unit>:
+    m : Listener & Result<&1, &1, U32 & String, Socket> <- server.accept(l)
+    l2 : Listener <- server.collect.onp.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~TCP.recv_packedn, ~B, m)
+    z : Unit <- server.on_rope(~B, l2)
+    return z
+
+@unsafe
+def server.on_rope_secure(~B: H1Req -> H1Resp, l: Listener, +cert: String, +key: String) -> IO(Unit):
+  do IO<Unit>:
+    m : Listener & Result<&1, &1, U32 & String, Socket> <- server.accept_secure(l, cert, key)
+    l2 : Listener <- server.collect.onp.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, ~B, m)
+    z : Unit <- server.on_rope_secure(~B, l2, cert, key)
     return z
 
 def server.open.sent(~close: Socket -> IO(Unit), ~K: Socket -> List<&2, U32> -> IO(Unit), sent: Socket & Result<&1, &1, U32 & String, Unit>, +rest: List<&2, U32>) -> IO(Unit):
@@ -2968,7 +3018,7 @@ def server.open.sent(~close: Socket -> IO(Unit), ~K: Socket -> List<&2, U32> -> 
       K(s2, rest)
 
 @unsafe
-def loop.open(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: HTTP.Request -> H1Resp, ~K: Socket -> List<&2, U32> -> IO(Unit), phase: U32, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +acc: List<&2, U32>, fuel: Nat, found: Bool, +nbody: Bool, +chunked: Bool, +cl: U32, +pending: List<&2, U32>, +seen: U32, +cst: HTTP.ChunkSt, ans: U32 & List<&2, U32> & H1Resp, out: HTTP.ChunkSt & HTTP.UnitOut, +head: Result<&1, &1, U32 & String, HTTP.H1Head> & List<&2, U32>, +rev: List<&2, HTTP.Bytes>, +m: String, +p: String, +hs: List<&2, HTTP.Hdr>) -> IO(Unit):
+def loop.open(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: H1Req -> H1Resp, ~K: Socket -> List<&2, U32> -> IO(Unit), phase: U32, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +acc: List<&2, U32>, fuel: Nat, found: Bool, +nbody: Bool, +chunked: Bool, +cl: U32, +pending: List<&2, U32>, +seen: U32, +cst: HTTP.ChunkSt, ans: U32 & List<&2, U32> & H1Resp, out: HTTP.ChunkSt & HTTP.UnitOut, +head: Result<&1, &1, U32 & String, HTTP.H1Head> & List<&2, U32>, +rev: List<&2, HTTP.Bytes>, +m: String, +p: String, +hs: List<&2, HTTP.Hdr>) -> IO(Unit):
   match phase:
     case 0:
       (s0, r0) = got
@@ -3025,7 +3075,7 @@ def loop.open(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, L
         case (0, rev5, resp5):
           loop.open(~recv, ~send, ~close, ~H, ~K, 6, got, acc, fuel, False{}, nbody, chunked, cl, pending, seen, cst, server.stream.no_ans(), frame.next(chunked, cst, pending, cl, seen), head, rev, m, p, hs)
         case (1, rev5, resp5):
-          loop.open(~recv, ~send, ~close, ~H, ~K, 14, got, acc, fuel, False{}, nbody, chunked, cl, Nil{}, seen, cst, (Bool.pick(U32, Bool.and(x_h1.keep_open(head, hs), Bool.and(List.is_empty(&2, U32, pending), Bool.not(Bool.or(chunked, U32.is_gt(cl, 0))))), 1, 0), pending, server.safe_resp(H(HTTP.Request{m, p, hs, x_h1.rope_flat(rev)}))), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, Nil{}, m, p, hs)
+          loop.open(~recv, ~send, ~close, ~H, ~K, 14, got, acc, fuel, False{}, nbody, chunked, cl, Nil{}, seen, cst, (Bool.pick(U32, Bool.and(x_h1.keep_open(head, hs), Bool.and(List.is_empty(&2, U32, pending), Bool.not(Bool.or(chunked, U32.is_gt(cl, 0))))), 1, 0), pending, server.safe_resp(H(H1Req{m, p, hs, rev}))), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, Nil{}, m, p, hs)
         case (a5, rev5, resp5):
           do IO<Unit>:
             out5b : Socket & Result<&1, &1, U32 & String, List<&2, U32>> <- server.respond(~recv, ~send, ~close, server.sock_of(got), "", H1Resp{413, Nil{}, Nil{}}, False{}, Nil{})
@@ -3078,7 +3128,7 @@ def loop.open(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, L
             out11 : Socket & Result<&1, &1, U32 & String, List<&2, U32>> <- server.respond(~recv, ~send, ~close, server.sock_of(got), "", H1Resp{413, Nil{}, Nil{}}, False{}, Nil{})
             loop.open(~recv, ~send, ~close, ~H, ~K, 8, out11, Nil{}, 0n, False{}, nbody, chunked, cl, pending, seen, cst, server.stream.no_ans(), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, Nil{}, m, p, hs)
         case (1, rev11, resp11):
-          loop.open(~recv, ~send, ~close, ~H, ~K, 14, got, acc, fuel, False{}, nbody, chunked, cl, Nil{}, seen, cst, (Bool.pick(U32, x_h1.keep_open(head, hs), 1, 0), pending, server.safe_resp(H(HTTP.Request{m, p, hs, x_h1.rope_flat(rev)}))), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, Nil{}, m, p, hs)
+          loop.open(~recv, ~send, ~close, ~H, ~K, 14, got, acc, fuel, False{}, nbody, chunked, cl, Nil{}, seen, cst, (Bool.pick(U32, x_h1.keep_open(head, hs), 1, 0), pending, server.safe_resp(H(H1Req{m, p, hs, rev}))), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, Nil{}, m, p, hs)
         case (a11, rev11, resp11):
           loop.open(~recv, ~send, ~close, ~H, ~K, 6, got, acc, fuel, False{}, nbody, chunked, cl, pending, seen, cst, server.stream.no_ans(), frame.next(chunked, cst, pending, cl, seen), head, rev, m, p, hs)
     case 12:
@@ -3090,7 +3140,7 @@ def loop.open(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, L
         case 1n+f:
           loop.open(~recv, ~send, ~close, ~H, ~K, 9, got, acc, f, False{}, nbody, chunked, cl, pending, seen, cst, server.stream.no_ans(), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, rev, m, p, hs)
     case 13:
-      loop.open(~recv, ~send, ~close, ~H, ~K, 14, got, acc, fuel, False{}, nbody, chunked, cl, Nil{}, seen, cst, (Bool.pick(U32, x_h1.keep_open(head, hs), 1, 0), pending, server.safe_resp(H(HTTP.Request{m, p, hs, x_h1.rope_flat(rev)}))), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, Nil{}, m, p, hs)
+      loop.open(~recv, ~send, ~close, ~H, ~K, 14, got, acc, fuel, False{}, nbody, chunked, cl, Nil{}, seen, cst, (Bool.pick(U32, x_h1.keep_open(head, hs), 1, 0), pending, server.safe_resp(H(H1Req{m, p, hs, rev}))), (x_h1.chunk_init(), HTTP.End{Nil{}}), head, Nil{}, m, p, hs)
     case 14:
       match ans:
         case (k, rest14, safe14):
@@ -3109,7 +3159,7 @@ def loop.open(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, L
       server.stream.closed(~close, got)
 
 def server.open.start(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: HTTP.Request -> H1Resp, ~K: Socket -> List<&2, U32> -> IO(Unit), sock: Socket) -> IO(Unit):
-  loop.open(~recv, ~send, ~close, ~H, ~K, 0, (sock, Done{Nil{}}), Nil{}, x_h1.body_fuel(), False{}, False{}, False{}, 0, Nil{}, 0, x_h1.chunk_init(), server.stream.no_ans(), (x_h1.chunk_init(), HTTP.End{Nil{}}), server.stream.no_head(), Nil{}, "", "", Nil{})
+  loop.open(~recv, ~send, ~close, ~(req => x_h1.req_http(~H, req)), ~K, 0, (sock, Done{Nil{}}), Nil{}, x_h1.body_fuel(), False{}, False{}, False{}, 0, Nil{}, 0, x_h1.chunk_init(), server.stream.no_ans(), (x_h1.chunk_init(), HTTP.End{Nil{}}), server.stream.no_head(), Nil{}, "", "", Nil{})
 
 def server.open.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: HTTP.Request -> H1Resp, ~K: Socket -> List<&2, U32> -> IO(Unit), m: Listener & Result<&1, &1, U32 & String, Socket>) ->
   IO(Listener):
