@@ -131,7 +131,7 @@ law server_side:
 
 def server_side(l):
   do IO<String>:
-    x : Unit <- HTTP1.server.stream.on(~h, l)
+    x : Unit <- HTTP1.server.stream.on(~h, l, False{})
     return "up"
 
 law listen_retry:

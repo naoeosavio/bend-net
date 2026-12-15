@@ -433,22 +433,22 @@ def cli_on_fold(port: U32) -> IO(U32):
 
 def cli_stream_counts(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_all, "127.0.0.1", port, "POST", "/echo", Nil{}, HTTP.x_str_bytes("hello"))
+    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_all, "127.0.0.1", port, "POST", "/echo", Nil{}, HTTP.x_str_bytes("hello"), False{})
     IO.pure(U32, score_counts(r, 5, 1))
 
 def cli_stream_chunked(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_all, "127.0.0.1", port, "POST", "/echo", Nil{}, Nil{})
+    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_all, "127.0.0.1", port, "POST", "/echo", Nil{}, Nil{}, False{})
     IO.pure(U32, score_counts(r, 9, 2))
 
 def cli_stream_on(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.on(~h_all, "127.0.0.1", port, reqs2("a", "b"))
+    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.on(~h_all, "127.0.0.1", port, reqs2("a", "b"), False{})
     IO.pure(U32, score_counts(r, 2, 2))
 
 def cli_stream_cancel(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_cancel, "127.0.0.1", port, "POST", "/echo", Nil{}, HTTP.x_str_bytes("hello"))
+    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_cancel, "127.0.0.1", port, "POST", "/echo", Nil{}, HTTP.x_str_bytes("hello"), False{})
     IO.pure(U32, score_cancel(r))
 
 def cli_fold_eof(port: U32) -> IO(U32):
@@ -463,7 +463,7 @@ def cli_fold_bad(port: U32) -> IO(U32):
 
 def cli_stream_trail(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_all, "127.0.0.1", port, "GET", "/up", Nil{}, Nil{})
+    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_all, "127.0.0.1", port, "GET", "/up", Nil{}, Nil{}, False{})
     IO.pure(U32, score_stream_bad(r))
 
 def cli_on_seed(port: U32) -> IO(U32):

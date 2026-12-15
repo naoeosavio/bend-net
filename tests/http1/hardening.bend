@@ -150,7 +150,7 @@ def open_side(l: Listener) -> IO(Unit):
   HTTP1.server.open.on(~echo, ~k_close, l)
 
 def stream_side(l: Listener) -> IO(Unit):
-  HTTP1.server.stream.on(~sh, l)
+  HTTP1.server.stream.on(~sh, l, False{})
 
 def case_open(b: Listener & U32, +req: String, +want: String) -> IO(U32):
   (l, port) = b

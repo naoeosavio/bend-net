@@ -81,8 +81,8 @@ law client:
 
 def client(port):
   do IO<U32>:
-    r1 : Result<&1, &1, (U32 & String), (U32 & U32)> <- HTTP1.client.stream.once(~h_all, "127.0.0.1", port, "POST", "/echo", Nil{}, HTTP.x_str_bytes("hello"))
-    r2 : Result<&1, &1, (U32 & String), (U32 & U32)> <- HTTP1.client.stream.once(~h_cancel, "127.0.0.1", port, "POST", "/echo", Nil{}, HTTP.x_str_bytes("hello"))
+    r1 : Result<&1, &1, (U32 & String), (U32 & U32)> <- HTTP1.client.stream.once(~h_all, "127.0.0.1", port, "POST", "/echo", Nil{}, HTTP.x_str_bytes("hello"), False{})
+    r2 : Result<&1, &1, (U32 & String), (U32 & U32)> <- HTTP1.client.stream.once(~h_cancel, "127.0.0.1", port, "POST", "/echo", Nil{}, HTTP.x_str_bytes("hello"), False{})
     +total : U32 = (score_stream(r1) * 10 + score_cancel(r2) : U32)
     IO.pure(U32, total)
 

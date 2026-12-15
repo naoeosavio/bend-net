@@ -104,14 +104,14 @@ def case_hints(b: Listener & U32) -> IO(U32):
   (l, port) = b
   do IO<U32>:
     chan : Chan(Unit) <- IO.fork(Unit, server_side(l, "HTTP/1.1 103 Early Hints\r\nLink: </s.css>; rel=preload\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"))
-    r : Result<&1, &1, (U32 & String), (U32 & U32)> <- HTTP1.client.stream.once(~h, "127.0.0.1", port, "GET", "/hints", Nil{}, Nil{})
+    r : Result<&1, &1, (U32 & String), (U32 & U32)> <- HTTP1.client.stream.once(~h, "127.0.0.1", port, "GET", "/hints", Nil{}, Nil{}, False{})
     return score(r)
 
 def case_continue(b: Listener & U32) -> IO(U32):
   (l, port) = b
   do IO<U32>:
     chan : Chan(Unit) <- IO.fork(Unit, server_side(l, "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"))
-    r : Result<&1, &1, (U32 & String), (U32 & U32)> <- HTTP1.client.stream.once(~h, "127.0.0.1", port, "GET", "/expect", Nil{}, Nil{})
+    r : Result<&1, &1, (U32 & String), (U32 & U32)> <- HTTP1.client.stream.once(~h, "127.0.0.1", port, "GET", "/expect", Nil{}, Nil{}, False{})
     return score(r)
 
 def main_go(b1: Listener & U32, b2: Listener & U32) -> IO(U32):

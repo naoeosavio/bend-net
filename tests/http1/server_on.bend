@@ -272,7 +272,7 @@ def side_buffered(l: Listener) -> IO(Unit):
   HTTP1.server.on(~echo_h, l)
 
 def side_stream(l: Listener) -> IO(Unit):
-  HTTP1.server.stream.on(~sh_echo, l)
+  HTTP1.server.stream.on(~sh_echo, l, False{})
 
 def side_open(l: Listener) -> IO(Unit):
   HTTP1.server.open.on(~up_h, ~k_echo, l)

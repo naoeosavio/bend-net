@@ -296,13 +296,13 @@ def fold_side(l: Listener) -> IO(Unit):
   HTTP1.server.once(~echo, l)
 
 def stream_echo_side(l: Listener) -> IO(Unit):
-  HTTP1.server.stream.once(~sh_echo, l)
+  HTTP1.server.stream.once(~sh_echo, l, False{})
 
 def stream_cancel_side(l: Listener) -> IO(Unit):
-  HTTP1.server.stream.once(~sh_cancel, l)
+  HTTP1.server.stream.once(~sh_cancel, l, False{})
 
 def stream_bad_side(l: Listener) -> IO(Unit):
-  HTTP1.server.stream.once(~sh_bad, l)
+  HTTP1.server.stream.once(~sh_bad, l, False{})
 
 def listen_retry(port: U32, r: Result<&1, &1, U32 & String, Listener>, rest: IO(Listener & U32)) -> IO(Listener & U32):
   match r:

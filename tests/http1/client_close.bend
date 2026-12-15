@@ -121,7 +121,7 @@ def cli_once(+port: U32) -> IO(U32):
 
 def cli_stream(+port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_all, "127.0.0.1", port, "GET", "/echo", Nil{}, Nil{})
+    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_all, "127.0.0.1", port, "GET", "/echo", Nil{}, Nil{}, False{})
     IO.pure(U32, score_counts(r, 1, 1))
 
 def listen_retry(port: U32, r: Result<&1, &1, (U32 & String), Listener>, rest: IO(Listener & U32)) -> IO(Listener & U32):
