@@ -128,7 +128,8 @@ def t_slot.take() -> U32:
 # The two lane builders read their own tag; a foreign tag answers empty.
 def t_slot.reqof(req: HTTP.Request) -> U32:
   match req:
-    case HTTP.Request{method, path, headers, body}:
+    case HTTP.Request{method, path, headers, body_b}:
+      +body = HTTP.body_bytes(body_b)
       b2u(Bool.and(String.eq(method, "POST"), String.eq(path, "/x")))
 
 def t_slot.respof(resp: HTTP.Response) -> U32:
@@ -138,7 +139,8 @@ def t_slot.respof(resp: HTTP.Response) -> U32:
 
 def t_slot.req_empty(req: HTTP.Request) -> U32:
   match req:
-    case HTTP.Request{method, path, headers, body}:
+    case HTTP.Request{method, path, headers, body_b}:
+      +body = HTTP.body_bytes(body_b)
       b2u(Bool.and(String.is_empty(method), String.is_empty(path)))
 
 def t_slot.build() -> U32:

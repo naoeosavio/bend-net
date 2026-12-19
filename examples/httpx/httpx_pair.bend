@@ -53,8 +53,8 @@ def h(resp: HTTP.Response) -> U32:
       U32.mul(b2u(U32.is_eq(status, 200)), U32.mul(b2u(U32.is_eq(HTTP.x_len32(body), BODY())), b2u(Bool.or(bytes_go(body, 65, True{}), bytes_go(body, 66, True{})))))
 
 def reqs() -> List<&2, HTTP.Request>:
-  [HTTP.Request{"POST", "/echo", Nil{}, fill(BODY(), 65)},
-   HTTP.Request{"POST", "/echo", Nil{}, fill(BODY(), 66)}]
+  [HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(fill(BODY(), 65))},
+   HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(fill(BODY(), 66))}]
 
 def report(r: Result<&1, &1, U32 & String, U32>) -> IO(Unit):
   match r:

@@ -34,7 +34,7 @@ def WANT_FAIL_PATHS() -> U32:
 def h2_echo(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
+      IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, HTTP.body_bytes(body)})
 
 def b2u(b: Bool) -> U32:
   match b:
