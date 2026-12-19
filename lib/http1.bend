@@ -999,17 +999,9 @@ type H1CliOut is Data:
 type H1Resp is Data:
   H1Resp{status: U32, headers: List<&2, HTTP.Hdr>, body: List<&2, HTTP.Bytes>}
 
-# The buffered request as the accumulation lanes hand it over: the
-# body rides as a rope of packed leaves, with no flatten pass. The
-# old handler type (HTTP.Request with a flat body) keeps working
-# through x_h1.req_http, which flattens once per request.
 type H1Req is Data:
   H1Req{method: String, path: String, headers: List<&2, HTTP.Hdr>, body: List<&2, HTTP.Bytes>}
 
-# Mode state of the packed stream lanes: `pw` says the pending list
-# and the event buffers carry packed words (the *_packed entries);
-# `pl` counts the pending bytes and `words`/`n` carry the last
-# packed recv result from phase 9 to phase 10 of the client lane.
 type H1Px is Data:
   H1Px{pw: Bool, pl: U32, words: List<&2, U32>, n: U32}
 
@@ -1066,13 +1058,11 @@ def x_h1.resp_flat(r: H1Resp) -> List<&2, U32>:
     case H1Resp{status, headers, body}:
       x_h1.rope_flat(body)
 
-# Counts the body bytes of the rope request.
 def x_h1.req_len(r: H1Req) -> U32:
   match r:
     case H1Req{method, path, headers, body}:
       HTTP.x_rope_len(body)
 
-# Flattens the rope body of the request to bytes.
 def x_h1.req_flat(r: H1Req) -> List<&2, U32>:
   match r:
     case H1Req{method, path, headers, body}:
@@ -1117,9 +1107,6 @@ def x_h1.chunk_payload.go(+bs: List<&2, U32>, left: U32, taken: U32, +size: U32,
         case _:
           x_h1.chunk_payload.go(t, (left - 1 : U32), (taken + 1 : U32), size, acc, orig)
 
-# One walk over the payload buffer replaces the length count plus
-# the drop on the boundary piece: the walker stops at the chunk
-# end, and the suffix it stops on is the rest, shared spine intact.
 def x_h1.chunk_payload(+want: U32, +size: U32, +acc: List<&2, List<&2, U32>>, +bs: List<&2, U32>) -> HTTP.ChunkSt & H1Cut:
   match bs:
     case _:
@@ -1280,9 +1267,6 @@ def x_h1.pack_recv.got(got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>
     case Done{+part}:
       IO.pure(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>, (s, Done{x_h1.pack_leaf_pk(HTTP.x_pack32(part))}))
 
-# The packed-recv adapter for a caller that owns a byte transport
-# (the public .conn arms): receive bytes, then pack in Bend. The
-# owning entries pass the native packed recv instead.
 def x_h1.pack_recv(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), sock: Socket, max: U32) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>):
   do IO<Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>>:
     r : Socket & Result<&1, &1, U32 & String, List<&2, U32>> <- recv(sock, max)
@@ -1390,7 +1374,6 @@ def x_h1.words_of(leaf: HTTP.Bytes) -> List<&2, U32>:
     case HTTP.Bytes{buf, len, whole, packed}:
       buf
 
-# Monta uma folha de rope com os bytes de um chunk da lane stream.
 def x_h1.stream_chunk_leaf(packed: Bool, +buf: List<&2, U32>, +len: U32) -> HTTP.Bytes:
   match packed:
     case True{}:
@@ -1398,7 +1381,6 @@ def x_h1.stream_chunk_leaf(packed: Bool, +buf: List<&2, U32>, +len: U32) -> HTTP
     case False{}:
       HTTP.x_pack32(HTTP.x_take32(len, buf))
 
-# Empurra um chunk da lane stream para a rope reversa do estado.
 def x_h1.stream_rev_push(packed: Bool, +buf: List<&2, U32>, +len: U32, +rev: List<&2, HTTP.Bytes>) -> List<&2, HTTP.Bytes>:
   x_h1.stream_chunk_leaf(packed, buf, len) <> rev
 
@@ -1463,7 +1445,6 @@ def client.err_out(got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, e:
   (s, _r) = got
   (s, Fail{e})
 
-# Empurra o chunk da resposta na rope só no modo buffered.
 def client.acc.push(is_acc: Bool, packed: Bool, +buf: List<&2, U32>, +len: U32, +rev: List<&2, HTTP.Bytes>) -> List<&2, HTTP.Bytes>:
   match is_acc:
     case True{}:
@@ -1471,7 +1452,6 @@ def client.acc.push(is_acc: Bool, packed: Bool, +buf: List<&2, U32>, +len: U32, 
     case False{}:
       rev
 
-# Monta a resposta com o cabeçalho e a rope do corpo.
 def client.resp_out(is_acc: Bool, hres: Result<&1, &1, U32 & String, HTTP.Head>, +rev: List<&2, HTTP.Bytes>) -> H1Resp:
   match is_acc:
     case True{}:
@@ -1662,11 +1642,9 @@ def loop.client(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String,
       loop.client(~recv, ~recvp, ~H, ~is_acc, 7, got, Nil{}, fuel, False{}, method, nbody, chunked, cl, pending, seen, cst, client.stream.data_act(H(H1CliData{Nil{}, 0, True{}}), True{}), (x_h1.chunk_init(), H1End{Nil{}}), total, chunks, hres, px, rev)
     case _:
       IO.pure(Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>>, client.err_out(got, (502, "bad phase")))
-# Handler neutro do cliente buffered: o laço acumula o corpo.
 def client.acc.h(ev: H1CliEv) -> H1CliOut:
   H1CliContinue{}
 
-# Desembrulha o resultado do laço na resposta e no resto.
 def client.fold_unwrap(out: Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>>) -> Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>:
   (s, r) = out
   match r:
@@ -1677,7 +1655,6 @@ def client.fold_unwrap(out: Socket & Result<&1, &1, U32 & String, (U32 & U32) & 
         case ((t, c), resp, rest):
           (s, Done{(resp, rest)})
 
-# Envia a resposta já enviada ao laço do cliente e devolve resposta e resto.
 def client.exchp.sent(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), sent: Socket & Result<&1, &1, U32 & String, Unit>, +method: String, +seed: List<&2, U32>) -> IO(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>):
   (sock, r) = sent
   match r:
@@ -1689,8 +1666,6 @@ def client.exchp.sent(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & S
           loop.client(~recv, ~recvp, ~client.acc.h, ~True{}, 2, (sock, Done{Nil{}}), seed, x_h1.body_fuel(), x_h1.split.test(seed), method, False{}, False{}, 0, Nil{}, 0, x_h1.chunk_init(), 4, (x_h1.chunk_init(), H1End{Nil{}}), 0, 0, client.stream.no_head(), H1Px{False{}, 0, Nil{}, 0}, Nil{})
         IO.pure(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>, client.fold_unwrap(out))
 
-# Faz o pedido e devolve a resposta buffered e o resto.
-# Envia a resposta já enviada ao laço do cliente no modo empacotado.
 def client.exchp.p.sent(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), sent: Socket & Result<&1, &1, U32 & String, Unit>, +method: String, +seed: List<&2, U32>) -> IO(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>):
   (sock, r) = sent
   match r:
@@ -1702,7 +1677,6 @@ def client.exchp.p.sent(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 &
           loop.client(~recv, ~recvp, ~client.acc.h, ~True{}, 2, (sock, Done{Nil{}}), seed, x_h1.body_fuel(), x_h1.split.test(seed), method, False{}, False{}, 0, Nil{}, 0, x_h1.chunk_init(), 4, (x_h1.chunk_init(), H1End{Nil{}}), 0, 0, client.stream.no_head(), H1Px{True{}, 0, Nil{}, 0}, Nil{})
         IO.pure(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>, client.fold_unwrap(out))
 
-# Faz o pedido no modo empacotado e devolve a resposta e o resto.
 def client.exchp.p(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), sock: Socket, rendered: Result<&1, &1, U32 & String, List<&2, U32>>, +method: String, +seed: List<&2, U32>) -> IO(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>):
   match rendered:
     case Fail{e}:
@@ -1721,11 +1695,9 @@ def client.exchp(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String
         sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(sock, bytes)
         client.exchp.sent(~recv, ~send, ~close, ~recvp, sent, method, seed)
 
-# Public wrapper: the caller owns a byte transport.
 def client.exch(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), sock: Socket, rendered: Result<&1, &1, U32 & String, List<&2, U32>>, +method: String, +seed: List<&2, U32>) -> IO(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>):
   client.exchp(~recv, ~send, ~close, ~(s => m => x_h1.pack_recv(~recv, s, m)), sock, rendered, method, seed)
 
-# Verifica o status do handshake de upgrade.
 def client.open_pick(ok: Bool, s: Socket, +status: U32, +headers: List<&2, HTTP.Hdr>, +body: List<&2, HTTP.Bytes>, +rest: List<&2, U32>) -> IO(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>):
   match ok:
     case True{}:
@@ -1733,7 +1705,6 @@ def client.open_pick(ok: Bool, s: Socket, +status: U32, +headers: List<&2, HTTP.
     case False{}:
       IO.pure(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>, (s, Fail{(502, "upgrade without 101")}))
 
-# Confere se a resposta fecha o handshake de upgrade.
 def client.open_check(+method: String, out: Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>>) -> IO(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>):
   (s, r) = out
   match r:
@@ -1746,7 +1717,6 @@ def client.open_check(+method: String, out: Socket & Result<&1, &1, U32 & String
             case H1Resp{+status, +headers, +body}:
               client.open_pick(Bool.or(U32.is_eq(status, 101), x_h1.no_body(method, status)), s, status, headers, body, rest)
 
-# Trata o envio do handshake de upgrade e lê a resposta.
 def client.openp.sent(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), sent: Socket & Result<&1, &1, U32 & String, Unit>, +method: String) -> IO(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>):
   (sock, r) = sent
   match r:
@@ -1785,7 +1755,6 @@ def client.openp.exch(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & S
   IO(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>):
   client.openp.fit(~recv, ~send, ~close, ~recvp, sock, host, port, method, path, hs, body, HTTP.client.on.valid.go(host, port, path), HTTP.client.on.body_ok(body))
 
-# Public wrapper: the caller owns a byte transport.
 def client.open.exch(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), sock: Socket, +host: String, +port: U32, +method: String, +path: String, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) ->
   IO(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>):
   client.openp.exch(~recv, ~send, ~close, ~(s => m => x_h1.pack_recv(~recv, s, m)), sock, host, port, method, path, hs, body)
@@ -1867,9 +1836,6 @@ def client.openp.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & S
         out : Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>> <- client.openp.exch(~recv, ~send, ~close, ~recvp, sock, host, port, method, path, hs, body)
         client.open.rewrap(~close, out)
 
-# Public wrapper: the caller owns a byte transport, so the packed
-# lane rides the Bend adapter. The owning entries call the *p
-# lane with the native packed recv.
 def client.open.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, +method: String, +path: String, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) ->
   IO(Result<&1, &1, U32 & String, Socket & H1Resp & List<&2, U32>>):
   client.openp.conn(~recv, ~send, ~close, ~(s => m => x_h1.pack_recv(~recv, s, m)), conn, host, port, method, path, hs, body)
@@ -1901,9 +1867,6 @@ def client.stream.oncep.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, 
         out : Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>> <- client.stream.exch(~recv, ~send, ~recvp, ~H, sock, x_h1.render_req(method, path, host, port, HTTP.Hdr{"connection", "close"} <> hs, body), method, Nil{}, px)
         client.stream.fin(~close, out)
 
-# Public wrapper: the caller owns a byte transport, so the packed
-# lane rides the Bend adapter. The owning entries call the *p
-# lane with the native packed recv.
 def client.stream.once.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: H1CliEv -> H1CliOut, conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, +method: String, +path: String, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
   client.stream.oncep.conn(~recv, ~send, ~close, ~(s => m => x_h1.pack_recv(~recv, s, m)), ~H, conn, host, port, method, path, hs, body, H1Px{False{}, 0, Nil{}, 0})
 
@@ -1933,9 +1896,6 @@ def client.oncep.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & S
             out : Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>> <- client.exchp.p(~recv, ~send, ~close, ~recvp, sock, x_h1.render_req(method, path, host, port, HTTP.Hdr{"connection", "close"} <> hs, HTTP.body_bytes(body)), method, Nil{})
             client.once.fin(~close, out)
 
-# Public wrapper: the caller owns a byte transport, so the packed
-# lane rides the Bend adapter. The owning entries call the *p
-# lane with the native packed recv.
 def client.once.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, req: HTTP.Request) -> IO(Result<&1, &1, U32 & String, H1Resp>):
   client.oncep.conn(~recv, ~send, ~close, ~(s => m => x_h1.pack_recv(~recv, s, m)), conn, host, port, req)
 
@@ -1990,9 +1950,6 @@ def client.stream.onp.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U3
             out : Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>> <- client.stream.exch(~recv, ~send, ~recvp, ~H, sock, x_h1.render_req(method, path, host, port, hs, HTTP.body_bytes(body)), method, Nil{}, px)
             client.stream.onp.go(~recv, ~send, ~close, ~recvp, ~H, t, host, port, 0, 0, out, px)
 
-# Public wrapper: the caller owns a byte transport, so the packed
-# lane rides the Bend adapter. The owning entries call the *p
-# lane with the native packed recv.
 def client.stream.on.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: H1CliEv -> H1CliOut, conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, reqs: List<&2, HTTP.Request>) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
   client.stream.onp.conn(~recv, ~send, ~close, ~(s => m => x_h1.pack_recv(~recv, s, m)), ~H, conn, host, port, reqs, H1Px{False{}, 0, Nil{}, 0})
 
@@ -2045,9 +2002,6 @@ def client.onp.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & Str
             out : Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>> <- client.exchp(~recv, ~send, ~close, ~recvp, sock, x_h1.render_req(method, path, host, port, hs, HTTP.body_bytes(body)), method, Nil{})
             client.onp.go(~recv, ~send, ~close, ~recvp, t, host, port, Nil{}, out)
 
-# Public wrapper: the caller owns a byte transport, so the packed
-# lane rides the Bend adapter. The owning entries call the *p
-# lane with the native packed recv.
 def client.on.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, reqs: List<&2, HTTP.Request>) -> IO(Result<&1, &1, U32 & String, List<&2, H1Resp>>):
   client.onp.conn(~recv, ~send, ~close, ~(s => m => x_h1.pack_recv(~recv, s, m)), conn, host, port, reqs)
 
@@ -2202,7 +2156,6 @@ def fetch_response(+url: String) -> IO(Result<&1, &1, U32 & String, H1Resp>):
 def fetch_response_insecure(+url: String) -> IO(Result<&1, &1, U32 & String, H1Resp>):
   fetch_response.r(HTTP.x_url.read(url), True{})
   
-# Trata a lista de palavras de um chunk para o buffer nativo.
 def x_h1.stream_chunk_words(packed: Bool, +buf: List<&2, U32>, len: U32) -> List<&2, U32>:
   match packed:
     case True{}:
@@ -2210,8 +2163,6 @@ def x_h1.stream_chunk_words(packed: Bool, +buf: List<&2, U32>, len: U32) -> List
     case False{}:
       HTTP.x_take32(len, buf)
 
-# A lane stream guarda o corpo como rope de folhas. O evento leva o
-# cabeçalho, o chunk, o modo empacotado e a rope reversa.
 type H1SrvEv is Data:
   H1ReqHead{head: HTTP.ReqHead}
   H1ReqData{head: HTTP.ReqHead, buf: List<&2, U32>, len: U32, packed: Bool, fin: Bool, rev: List<&2, HTTP.Bytes>}
@@ -2419,7 +2370,6 @@ def server.respond(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & Stri
         case _:
           server.respond.normal(~recv, ~send, ~close, String.eq(method, "HEAD"), sock, status, headers, x_h1.rope_flat(body), keep, rest)
 
-# Calcula o enquadramento do corpo no início da leitura.
 def server.frame.head_go(nbody: Bool, chunked: Bool, +cl: U32) -> U32:
   match nbody:
     case True{}:
@@ -2446,7 +2396,6 @@ def server.frame.got_route(over: Bool, chunked: Bool, fin: Bool) -> U32:
             case False{}:
               0
 
-# Solta o buffer e fecha o socket.
 def server.buf.close_sock(~close: Socket -> IO(Unit), hb: Socket & H1Resp, s: Socket) -> IO(Unit):
   (b, _r) = hb
   do IO<Unit>:
@@ -2454,7 +2403,6 @@ def server.buf.close_sock(~close: Socket -> IO(Unit), hb: Socket & H1Resp, s: So
     z : Unit <- close(s)
     return z
 
-# Solta o buffer e fecha pelo helper da stream.
 def server.buf.closed(~close: Socket -> IO(Unit), hb: Socket & H1Resp, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>) -> IO(Unit):
   (b, _r) = hb
   do IO<Unit>:
@@ -2462,7 +2410,6 @@ def server.buf.closed(~close: Socket -> IO(Unit), hb: Socket & H1Resp, got: Sock
     z : Unit <- server.stream.closed(~close, got)
     return z
 
-# Solta o buffer e responde um erro simples.
 def server.buf.told(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), hb: Socket & H1Resp, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +code: U32) -> IO(Unit):
   (b, _r) = hb
   do IO<Unit>:
@@ -2470,7 +2417,6 @@ def server.buf.told(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1,
     z : Unit <- server.stream.told(~send, ~close, got, code)
     return z
 
-# Solta o buffer e responde um erro com Result.
 def server.buf.stop_told(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), hb: Socket & H1Resp, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, e: U32 & String) -> IO(Unit):
   (b, _r) = hb
   do IO<Unit>:
@@ -2478,7 +2424,6 @@ def server.buf.stop_told(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1
     z : Unit <- server.stream.stop_told(~send, ~close, got, e)
     return z
 
-# Solta o buffer e responde 400.
 def server.buf.bad(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), hb: Socket & H1Resp, got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>) -> IO(Unit):
   (b, _r) = hb
   do IO<Unit>:
@@ -2486,7 +2431,6 @@ def server.buf.bad(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, 
     z : Unit <- server.stream.bad(~send, ~close, got)
     return z
 
-# Solta o buffer e responde o erro de envio.
 def server.buf.told_err(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), hb: Socket & H1Resp, s: Socket, e: U32 & String) -> IO(Unit):
   (b, _r) = hb
   do IO<Unit>:
@@ -2494,7 +2438,6 @@ def server.buf.told_err(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1,
     z : Unit <- server.told(~send, ~close, s, e)
     return z
 
-# Handler puro reservado para o modo acumulador. O laço não o chama.
 def server.stream.acc_head(ev: H1SrvEv) -> H1SrvOut:
   match ev:
     case H1ReqHead{head}:
@@ -2502,21 +2445,17 @@ def server.stream.acc_head(ev: H1SrvEv) -> H1SrvOut:
     case H1ReqData{+head, +buf, +len, packed, fin, +rev}:
       H1Cancel{}
 
-# Handler final reservado para os endpoints stream sem acumulador.
 def server.stream.no_buf_handler(head: HTTP.ReqHead, b: Socket, total: U32) -> IO(Socket & H1Resp):
   IO.pure(Socket & H1Resp, (b, H1Resp{0, Nil{}, Nil{}}))
 
-# Devolve a resposta do handler buffered com a rope do corpo inteiro.
 def server.stream.rope_respond(~B: H1Req -> H1Resp, head: HTTP.ReqHead, +rev: List<&2, HTTP.Bytes>) -> H1Resp:
   match head:
     case HTTP.ReqHead{+method, +path, +headers}:
       B(H1Req{method, path, headers, rev})
 
-# Responde um pedido HTTP.Request com a rope do corpo.
 def server.stream.req_respond(~B: HTTP.Request -> H1Resp, head: HTTP.ReqHead, +rev: List<&2, HTTP.Bytes>) -> H1Resp:
   server.stream.rope_respond(~(req => x_h1.req_http(~B, req)), head, rev)
 
-# Acumula uma rope pura no estado do handler stream e chama B no fim.
 def server.stream.rope_ev(~B: H1Req -> H1Resp, ev: H1SrvEv) -> H1SrvOut:
   match ev:
     case H1ReqHead{head}:
@@ -2528,11 +2467,9 @@ def server.stream.rope_ev(~B: H1Req -> H1Resp, ev: H1SrvEv) -> H1SrvOut:
         case False{}:
           H1Continue{x_h1.stream_rev_push(packed, buf, len, rev)}
 
-# Acumula a rope de um pedido HTTP.Request e chama B no fim.
 def server.stream.req_ev(~B: HTTP.Request -> H1Resp, ev: H1SrvEv) -> H1SrvOut:
   server.stream.rope_ev(~(req => x_h1.req_http(~B, req)), ev)
 
-# Calcula a fase depois de um cabeçalho válido no modo acumulador.
 def server.head.acc_phase(code: U32, nb: Bool, over: Bool) -> U32:
   match code:
     case 0:
@@ -2548,7 +2485,6 @@ def server.head.acc_phase(code: U32, nb: Bool, over: Bool) -> U32:
     case _:
       4
 
-# Calcula a fase sem corpo acima do teto.
 def server.head.phase_no_over(is_acc: Bool, code: U32, nb: Bool) -> U32:
   match is_acc:
     case True{}:
@@ -2556,7 +2492,6 @@ def server.head.phase_no_over(is_acc: Bool, code: U32, nb: Bool) -> U32:
     case False{}:
       server.stream.err_phase(code)
 
-# Calcula a fase depois do cabeçalho para cada modo.
 def server.head.phase(is_acc: Bool, code: U32, nb: Bool, over: Bool) -> U32:
   match over:
     case True{}:
@@ -2564,7 +2499,6 @@ def server.head.phase(is_acc: Bool, code: U32, nb: Bool, over: Bool) -> U32:
     case False{}:
       server.head.phase_no_over(is_acc, code, nb)
 
-# Escolhe a ação do evento de dados para o modo da lane.
 def server.chunk.anssel(is_acc: Bool, ans6: U32 & List<&2, HTTP.Bytes> & H1Resp) -> U32 & List<&2, HTTP.Bytes> & H1Resp:
   match is_acc:
     case True{}:
@@ -2572,7 +2506,6 @@ def server.chunk.anssel(is_acc: Bool, ans6: U32 & List<&2, HTTP.Bytes> & H1Resp)
     case False{}:
       ans6
 
-# Empurra o chunk no buffer nativo só no modo acumulador válido.
 def server.buf.push_if(is_acc: Bool, over: Bool, hb: Socket & H1Resp, +buf: List<&2, U32>, +len: U32, +packed: Bool) -> IO(Socket & H1Resp):
   match is_acc:
     case True{}:
@@ -2856,9 +2789,6 @@ def server.stream.onp.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U3
   IO(Listener):
   server.conn(server.stream.run_byte(~recv, ~send, ~close, ~recvp, ~H, ~B, ~is_acc), m)
 
-# Public wrapper: the caller owns a byte transport, so the packed
-# lane rides the Bend adapter. The owning entries call the *p
-# lane with the native packed recv.
 def server.stream.on.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: H1SrvEv -> H1SrvOut, m: Listener & Result<&1, &1, U32 & String, Socket>) ->
   IO(Listener):
   server.stream.onp.conn(~recv, ~send, ~close, ~(s => m => x_h1.pack_recv(~recv, s, m)), ~H, ~server.stream.no_buf_handler, ~False{}, m)
@@ -2879,7 +2809,6 @@ def server.stream.onpp.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U
   IO(Listener):
   server.conn(server.stream.run_packed(~recv, ~send, ~close, ~recvp, ~H, ~B, ~is_acc), m)
 
-# Passes an accepted connection to the byte loop or the packed loop.
 def server.stream.serve(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), ~H: H1SrvEv -> H1SrvOut, ~B: HTTP.ReqHead -> Socket -> U32 -> IO(Socket & H1Resp), ~is_acc: Bool, m: Listener & Result<&1, &1, U32 & String, Socket>, packed: Bool) -> IO(Listener):
   match packed:
     case True{}:
@@ -2915,14 +2844,12 @@ def server.stream.on_secure(~H: H1SrvEv -> H1SrvOut, l: Listener, +cert: String,
     z : Unit <- server.stream.on_secure(~H, l2, cert, key, packed)
     return z
 
-# Aceita uma conexão e acumula o corpo no buffer nativo do laço.
 def server.stream.buf_once(~B: HTTP.ReqHead -> Socket -> U32 -> IO(Socket & H1Resp), l: Listener, packed: Bool) -> IO(Unit):
   do IO<Unit>:
     m : Listener & Result<&1, &1, U32 & String, Socket> <- server.accept(l)
     l2 : Listener <- server.stream.serve(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~TCP.recv_packedn, ~server.stream.acc_head, ~B, ~True{}, m, packed)
     return Unit{}
 
-# Public wrapper: the caller owns a byte transport for a buffered request.
 def server.on.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~B: HTTP.Request -> H1Resp, m: Listener & Result<&1, &1, U32 & String, Socket>) ->
   IO(Listener):
   server.stream.onpp.conn(~recv, ~send, ~close, ~(s => m => x_h1.pack_recv(~recv, s, m)), ~(ev => server.stream.req_ev(~B, ev)), ~server.stream.no_buf_handler, ~False{}, m)
