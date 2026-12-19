@@ -50,7 +50,8 @@ def body_of(mb: U32) -> List<&2, U32>:
 
 def echo_h(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP.Request{+method, +path, +headers, +body_b}:
+      +body = HTTP.body_bytes(body_b)
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
 
 def drop_h(req: HTTP.Request) -> IO(HTTP.Response):

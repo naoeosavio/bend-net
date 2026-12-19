@@ -19,7 +19,8 @@ proves them.
 
 ```text
 lib/package.bend          # package entry (publish this file)
-lib/http.bend             # the core: 25 Data types, byte/text leaves, validators
+lib/http.bend             # the core: Data types, byte/text leaves, body view, validators
+lib/buffer.bend           # native body buffer with refcount, slice and peek
 lib/http1.bend            # the H1 wire: codec, chunked, keep-alive, stream + 101 lanes
 lib/http2.bend            # the H2 wire: frames, HPACK, flow pump, connection loops
 lib/httpx.bend            # the facade: entries, TLS/TCP dial, accept, ALPN split
@@ -31,6 +32,7 @@ lib/tcp.bend              # byte-level socket effects (C + JS twins)
 lib/dns.bend              # DNS resolve: A lookup for name hosts (C + JS twins)
 lib/tls.bend              # TLS client + server effects (C = OpenSSL, JS = portable)
 lib/effs/tls_rt.js        # the portable TLS runtime the JS twins load (TLS 1.2+1.3)
+lib/effs/buffer.*         # native body buffer effects (C + JS twins)
 lib/effs/tcp_send_bytes.* # send List<&2, U32> over a Socket
 lib/effs/tcp_recv_bytes.* # receive bytes from a Socket
 lib/effs/tcp_recv_frame.* # isolate exactly one WS frame, rest preserved
@@ -108,13 +110,15 @@ Core leaves (total, no IO):
 | `client.on.valid_host` / `valid_port` / `valid_path` / `body_ok`, `client_conc.valid_all` | The request validators |
 
 The `Data` types are the contract between the modules: `Hdr`, `ReqHead`,
-`H1Head`, `Request`, `Response`, `Head`, `BodyFrame`, `SlotHead`, `St`,
-`Frame`, `UnitOut`, `Got`, `Tab`, `HdrGot`, `Taken`, `FendTaken`, `Cont`,
-`CliSt`, `StreamEv`, `StreamOut`, `SrvEv`, `SrvOut`, `ChunkSt`,
+`H1Head`, `Request`, `Response`, `Body`, `Head`, `BodyFrame`, `SlotHead`,
+`St`, `Frame`, `UnitOut`, `Got`, `Tab`, `HdrGot`, `Taken`, `FendTaken`,
+`Cont`, `CliSt`, `StreamEv`, `StreamOut`, `SrvEv`, `SrvOut`, `ChunkSt`,
 `CStreamEv`, `CStreamOut`. Every constructor lives in `lib/http.bend`:
 Bend keeps one constructor namespace per file. A request is
-`Request{method, path, headers, body}`; a response is
-`Response{status, headers, body}`; a header is `Hdr{name, value}`.
+`Request{method, path, headers, body}` with `body: Body`; the body view
+answers `body_len`, `body_bytes`, `body_text`, `body_flat` and
+`body_rope`. A response is `Response{status, headers, body}`; a header is
+`Hdr{name, value}`.
 
 Binary socket effects (`lib/tcp.bend`, import as `TCP`) — the byte-level
 twin of Base's `TCP.send`/`TCP.recv`, so frames never go through UTF-8:

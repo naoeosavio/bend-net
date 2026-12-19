@@ -93,10 +93,10 @@ def bit_ok(+acc: U32, +bit: U32) -> Bool:
   U32.is_eq(U32.and(acc, bit), bit)
 
 def req(path: String) -> HTTP.Request:
-  HTTP.Request{"GET", path, Nil{}, Nil{}}
+  HTTP.Request{"GET", path, Nil{}, HTTP.body_flat(Nil{})}
 
 def cr_req() -> HTTP.Request:
-  HTTP.Request{"GET", "/rst", Nil{}, Nil{}}
+  HTTP.Request{"GET", "/rst", Nil{}, HTTP.body_flat(Nil{})}
 
 def head_block() -> List<&2, U32>:
   HTTP2.x_block([HTTP.Hdr{":status", "200"}])
@@ -604,7 +604,8 @@ def peer(+port: U32) -> IO(U32):
 
 def ok_h(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
-    case HTTP.Request{method, path, headers, body}:
+    case HTTP.Request{method, path, headers, body_b}:
+      +body = HTTP.body_bytes(body_b)
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, Nil{}})
 
 def cl_server_side(l: Listener) -> IO(String):

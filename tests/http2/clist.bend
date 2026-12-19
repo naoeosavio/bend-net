@@ -126,7 +126,7 @@ def body() -> List<&2, U32>:
   body_go(U32.to_nat(BODY()), Nil{})
 
 def post() -> HTTP.Request:
-  HTTP.Request{"POST", "/up", Nil{}, body()}
+  HTTP.Request{"POST", "/up", Nil{}, HTTP.body_flat(body())}
 
 def cli_close(got: Socket & Result<&1, &1, U32 & String, HTTP.Response> & HTTP.CliSt) -> IO(Unit):
   (s, r, st) = got

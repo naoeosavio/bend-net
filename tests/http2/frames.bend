@@ -183,7 +183,8 @@ def peer(port: U32) -> IO(U32):
 
 def count_h(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
-    case HTTP.Request{method, path, headers, body}:
+    case HTTP.Request{method, path, headers, body_b}:
+      +body = HTTP.body_bytes(body_b)
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, HTTP.x_be32(HTTP.x_len32(body))})
 
 def big_server_side(l: Listener) -> IO(String):

@@ -56,7 +56,7 @@ def reqs_go(+n: Nat, acc: List<&2, HTTP.Request>) -> List<&2, HTTP.Request>:
     case 0n:
       acc
     case 1n+p:
-      reqs_go(p, (HTTP.Request{"POST", "/echo", Nil{}, fill(BODY())} <> acc))
+      reqs_go(p, (HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(fill(BODY()))} <> acc))
 
 def reqs() -> List<&2, HTTP.Request>:
   reqs_go(U32.to_nat(REQUESTS()), Nil{})
@@ -90,7 +90,8 @@ def client_side(+port: U32) -> IO(U32):
 
 def big_h(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
-    case HTTP.Request{method, path, headers, body}:
+    case HTTP.Request{method, path, headers, body_b}:
+      +body = HTTP.body_bytes(body_b)
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
 
 def server_side(l: Listener) -> IO(Unit):

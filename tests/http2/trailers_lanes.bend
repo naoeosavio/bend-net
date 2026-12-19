@@ -328,7 +328,7 @@ def h_conc(resp: HTTP.Response) -> U32:
       b2u(Bool.and(U32.is_eq(status, 200), U32.is_eq(HTTP.x_eq(body, HI()), 1)))
 
 def creqs() -> List<&2, HTTP.Request>:
-  [HTTP.Request{"POST", "/trailer", Nil{}, HI()}, HTTP.Request{"POST", "/trailer-cont", Nil{}, HI()}]
+  [HTTP.Request{"POST", "/trailer", Nil{}, HTTP.body_flat(HI())}, HTTP.Request{"POST", "/trailer-cont", Nil{}, HTTP.body_flat(HI())}]
 
 def client_conc_score(r: Result<&1, &1, U32 & String, U32>) -> U32:
   match r:

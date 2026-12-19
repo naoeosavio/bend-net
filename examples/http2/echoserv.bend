@@ -10,7 +10,8 @@ import ../../lib/http.bend as HTTP
 
 def echo(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP.Request{+method, +path, +headers, +body_b}:
+      +body = HTTP.body_bytes(body_b)
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
 
 law server:

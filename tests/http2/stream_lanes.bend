@@ -58,7 +58,8 @@ def b2u(b: Bool) -> U32:
 
 def echo(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP.Request{+method, +path, +headers, +body_b}:
+      +body = HTTP.body_bytes(body_b)
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
 
 # The event handlers: continue every event, so the lanes only count.
@@ -73,7 +74,7 @@ def h_ccont(ev: HTTP.CStreamEv) -> HTTP.CStreamOut:
       HTTP.CStreamContinue{slot}
 
 def one() -> HTTP.Request:
-  HTTP.Request{"GET", "/echo", Nil{}, Nil{}}
+  HTTP.Request{"GET", "/echo", Nil{}, HTTP.body_flat(Nil{})}
 
 def two() -> List<&2, HTTP.Request>:
   one() <> (one() <> Nil{})
@@ -181,12 +182,12 @@ def h_wrong(ev: HTTP.CStreamEv) -> HTTP.CStreamOut:
       HTTP.CStreamContinue{99}
 
 def d_reqs() -> List<&2, HTTP.Request>:
-  [HTTP.Request{"GET", "/cancel", Nil{}, Nil{}},
-    HTTP.Request{"GET", "/big", Nil{}, Nil{}},
-    HTTP.Request{"GET", "/echo", Nil{}, Nil{}}]
+  [HTTP.Request{"GET", "/cancel", Nil{}, HTTP.body_flat(Nil{})},
+    HTTP.Request{"GET", "/big", Nil{}, HTTP.body_flat(Nil{})},
+    HTTP.Request{"GET", "/echo", Nil{}, HTTP.body_flat(Nil{})}]
 
 def d_reqs_one() -> List<&2, HTTP.Request>:
-  [HTTP.Request{"GET", "/echo", Nil{}, Nil{}}]
+  [HTTP.Request{"GET", "/echo", Nil{}, HTTP.body_flat(Nil{})}]
 
 def deep_counts_ok(counts: U32 & U32) -> U32:
   (total, fins) = counts

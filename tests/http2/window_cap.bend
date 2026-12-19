@@ -115,10 +115,10 @@ def set_pay(+v: U32) -> List<&2, U32>:
   List.append(&2, U32, HTTP2.x_be16(4), HTTP.x_be32(v))
 
 def post_cap() -> HTTP.Request:
-  HTTP.Request{"POST", "/up", Nil{}, body(BODY())}
+  HTTP.Request{"POST", "/up", Nil{}, HTTP.body_flat(body(BODY()))}
 
 def post_over() -> HTTP.Request:
-  HTTP.Request{"POST", "/over", Nil{}, body(SIZE())}
+  HTTP.Request{"POST", "/over", Nil{}, HTTP.body_flat(body(SIZE()))}
 
 def cli_close(got: Socket & Result<&1, &1, U32 & String, HTTP.Response> & HTTP.CliSt) -> IO(Unit):
   (s, r, st) = got

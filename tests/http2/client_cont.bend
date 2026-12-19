@@ -57,7 +57,7 @@ def client_once_score(r: Result<&1, &1, U32 & String, HTTP.Response>) -> U32:
 
 def client_once(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP2.client.once_insecure("127.0.0.1", port, HTTP.Request{"POST", "/echo", Nil{}, hello_bytes()})
+    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP2.client.once_insecure("127.0.0.1", port, HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(hello_bytes())})
     IO.pure(U32, client_once_score(r))
 
 # --- scen 2: the concurrent lane ---
@@ -68,7 +68,7 @@ def h_conc(resp: HTTP.Response) -> U32:
       b2u(Bool.and(U32.is_eq(status, 200), U32.is_eq(HTTP.x_eq(body, hello_bytes()), 1)))
 
 def reqs() -> List<&2, HTTP.Request>:
-  [HTTP.Request{"POST", "/echo", Nil{}, hello_bytes()}]
+  [HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(hello_bytes())}]
 
 def client_conc_score(r: Result<&1, &1, U32 & String, U32>) -> U32:
   match r:

@@ -39,7 +39,7 @@ def h_conc(resp: HTTP.Response) -> U32:
       b2u(Bool.and(U32.is_eq(status, 200), U32.is_eq(HTTP.x_eq(body, hello_bytes()), 1)))
 
 def reqs() -> List<&2, HTTP.Request>:
-  [HTTP.Request{"POST", "/echo", Nil{}, hello_bytes()}]
+  [HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(hello_bytes())}]
 
 def client_conc_score(r: Result<&1, &1, U32 & String, U32>) -> U32:
   match r:

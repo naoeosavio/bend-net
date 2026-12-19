@@ -237,7 +237,8 @@ def peer(+port: U32) -> IO(U32):
 
 def echo(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP.Request{+method, +path, +headers, +body_b}:
+      +body = HTTP.body_bytes(body_b)
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
 
 def server(l: Listener) -> IO(String):
@@ -268,7 +269,7 @@ def pure_score() -> U32:
   U32.add(read, U32.add(win, U32.add(low, U32.add(high, U32.add(over, fits)))))
 
 def one_req() -> HTTP.Request:
-  HTTP.Request{"GET", "/x", Nil{}, Nil{}}
+  HTTP.Request{"GET", "/x", Nil{}, HTTP.body_flat(Nil{})}
 
 def reqs_go(fuel: Nat, +acc: List<&2, HTTP.Request>) -> List<&2, HTTP.Request>:
   match fuel:
@@ -288,7 +289,7 @@ def body_go(fuel: Nat, +acc: List<&2, U32>) -> List<&2, U32>:
       body_go(f, 97 <> acc)
 
 def uploads() -> List<&2, HTTP.Request>:
-  HTTP.Request{"POST", "/up", Nil{}, body_go(U32.to_nat(BODY()), Nil{})} <> Nil{}
+  HTTP.Request{"POST", "/up", Nil{}, HTTP.body_flat(body_go(U32.to_nat(BODY()), Nil{}))} <> Nil{}
 
 def one_resp(resp: HTTP.Response) -> U32:
   1

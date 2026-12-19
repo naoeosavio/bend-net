@@ -49,7 +49,7 @@ def cli_conn(conn: Result<&1, &1, U32 & String, Socket & HTTP.CliSt>) -> IO(Unit
       do IO<Unit>:
         out : Socket & Result<&1, &1, U32 & String, HTTP.Response> & HTTP.CliSt <-
           HTTP2.client.request(sock, st, "127.0.0.1", 19892,
-            HTTP.Request{"POST", "/echo", Nil{}, body_big()})
+            HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(body_big())})
         report(out)
 
 def main() -> IO(Unit):

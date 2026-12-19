@@ -286,14 +286,15 @@ def want_bad_wu(r: Result<&1, &1, U32 & String, HTTP.Response>) -> U32:
 
 def client_b(+port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP2.client.once_insecure(HOST(), port, HTTP.Request{"GET", "/wu", Nil{}, Nil{}})
+    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP2.client.once_insecure(HOST(), port, HTTP.Request{"GET", "/wu", Nil{}, HTTP.body_flat(Nil{})})
     IO.pure(U32, want_bad_wu(r))
 
 # --- scenario A server: the real buffered concurrent lane ---
 
 def echo(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP.Request{+method, +path, +headers, +body_b}:
+      +body = HTTP.body_bytes(body_b)
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
 
 def server_a(l: Listener) -> IO(String):

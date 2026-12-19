@@ -139,7 +139,7 @@ def oreqs_go(+n: Nat, acc: List<&2, HTTP.Request>) -> List<&2, HTTP.Request>:
     case 0n:
       acc
     case 1n+p:
-      oreqs_go(p, (HTTP.Request{"GET", "/credit", Nil{}, Nil{}} <> acc))
+      oreqs_go(p, (HTTP.Request{"GET", "/credit", Nil{}, HTTP.body_flat(Nil{})} <> acc))
 
 def oreqs() -> List<&2, HTTP.Request>:
   oreqs_go(U32.to_nat(REQUESTS()), Nil{})
@@ -153,7 +153,7 @@ def h(resp: HTTP.Response) -> U32:
       U32.mul(b2u(U32.is_eq(status, 200)), b2u(U32.is_eq(HTTP.x_len32(body), WANT_LEN())))
 
 def creqs() -> List<&2, HTTP.Request>:
-  [HTTP.Request{"GET", "/window", Nil{}, Nil{}}]
+  [HTTP.Request{"GET", "/window", Nil{}, HTTP.body_flat(Nil{})}]
 
 def client_score(r: Result<&1, &1, U32 & String, U32>) -> U32:
   match r:

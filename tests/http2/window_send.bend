@@ -382,7 +382,8 @@ def ws_peer(port: U32) -> IO(U32):
 
 def ws_big(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
-    case HTTP.Request{method, path, headers, body}:
+    case HTTP.Request{method, path, headers, body_b}:
+      +body = HTTP.body_bytes(body_b)
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, big_body()})
 
 def ws_server_side(l: Listener) -> IO(String):

@@ -969,7 +969,8 @@ def win_bytes_ok(+pay: List<&2, U32>, +i: U32) -> Bool:
 
 def win_srv(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP.Request{+method, +path, +headers, +body_b}:
+      +body = HTTP.body_bytes(body_b)
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, win_srv_body()})
 
 # The request block: a head needs :method and :path (RFC 9113 8.3.1).
@@ -1517,7 +1518,7 @@ def debt_raw_client_go(port: U32) -> IO(U32):
 
 
 def debt_post() -> HTTP.Request:
-  HTTP.Request{"POST", "/up", Nil{}, debt_body()}
+  HTTP.Request{"POST", "/up", Nil{}, HTTP.body_flat(debt_body())}
 
 
 def debt_cli_close(got: Socket & Result<&1, &1, U32 & String, HTTP.Response> & HTTP.CliSt) -> IO(Unit):

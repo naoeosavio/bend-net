@@ -131,7 +131,7 @@ def big_value(+n: Nat) -> String:
 def big_req() -> HTTP.Request:
   HTTP.Request{"GET", "/big",
     [HTTP.Hdr{BIG_NAME(), big_value(BIG_LEN())}, HTTP.Hdr{"connection", "close"}, HTTP.Hdr{"te", "trailers"}],
-    Nil{}}
+    HTTP.body_flat(Nil{})}
 
 def has_name(+hs: List<&2, HTTP.Hdr>, +want: String) -> Bool:
   match hs:
@@ -546,12 +546,13 @@ def want_fail(r: Result<&1, &1, U32 & String, HTTP.Response>) -> U32:
 def client_once(+port: U32) -> IO(U32):
   do IO<U32>:
     r : Result<&1, &1, U32 & String, HTTP.Response> <-
-      HTTP2.client.once_insecure(HOST(), port, HTTP.Request{"GET", "/cap", Nil{}, Nil{}})
+      HTTP2.client.once_insecure(HOST(), port, HTTP.Request{"GET", "/cap", Nil{}, HTTP.body_flat(Nil{})})
     IO.pure(U32, want_fail(r))
 
 def echo(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP.Request{+method, +path, +headers, +body_b}:
+      +body = HTTP.body_bytes(body_b)
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
 
 def server_a(l: Listener) -> IO(String):

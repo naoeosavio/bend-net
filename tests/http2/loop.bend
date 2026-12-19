@@ -58,7 +58,8 @@ def echo.go(is_8k: Bool) -> IO(HTTP.Response):
 
 def echo(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP.Request{+method, +path, +headers, +body_b}:
+      +body = HTTP.body_bytes(body_b)
       echo.go(String.eq(path, "/8k"))
 
 # The streaming handler: continue every event, so the loop counts the
@@ -67,7 +68,7 @@ def h_cont(ev: HTTP.StreamEv) -> HTTP.StreamOut:
   HTTP.StreamContinue{}
 
 def one(+path: String) -> HTTP.Request:
-  HTTP.Request{"GET", path, Nil{}, Nil{}}
+  HTTP.Request{"GET", path, Nil{}, HTTP.body_flat(Nil{})}
 
 def three() -> List<&2, HTTP.Request>:
   one("/empty") <> (one("/empty") <> (one("/empty") <> Nil{}))
@@ -93,7 +94,7 @@ def body_bytes() -> List<&2, U32>:
   HTTP.x_str_bytes(BODY())
 
 def echo_req() -> HTTP.Request:
-  HTTP.Request{"GET", "/echo", Nil{}, Nil{}}
+  HTTP.Request{"GET", "/echo", Nil{}, HTTP.body_flat(Nil{})}
 
 # The buffered handler: a 200 answer with the two-byte body.
 def c_echo(req: HTTP.Request) -> IO(HTTP.Response):

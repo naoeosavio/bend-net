@@ -36,5 +36,5 @@ def report(r: Result<&1, &1, U32 & String, HTTP.Response>) -> IO(Unit):
 def main() -> IO(Unit):
   do IO<Unit>:
     _ : Unit <- IO.print("STEP dial api.binance.com:443")
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP2.client.once("api.binance.com", 443, HTTP.Request{"GET", "/api/v3/exchangeInfo?symbolStatus=TRADING&permissions=SPOT", Nil{}, Nil{}})
+    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP2.client.once("api.binance.com", 443, HTTP.Request{"GET", "/api/v3/exchangeInfo?symbolStatus=TRADING&permissions=SPOT", Nil{}, HTTP.body_flat(Nil{})})
     report(r)

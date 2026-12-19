@@ -195,7 +195,7 @@ def peer(+port: U32) -> IO(U32):
 # --- scen 3: the silent peer, then a live one ------------------------
 
 def req() -> HTTP.Request:
-  HTTP.Request{"GET", "/", Nil{}, Nil{}}
+  HTTP.Request{"GET", "/", Nil{}, HTTP.body_flat(Nil{})}
 
 def resp_ok(r: Result<&1, &1, U32 & String, HTTP.Response>) -> U32:
   match r:

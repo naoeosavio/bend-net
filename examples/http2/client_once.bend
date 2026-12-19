@@ -54,5 +54,5 @@ def report(r: Result<&1, &1, U32 & String, HTTP.Response>) -> IO(Unit):
 def main() -> IO(Unit):
   do IO<Unit>:
     p : Unit <- IO.print("STEP dial")
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP2.client.once_insecure("127.0.0.1", 19893, HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello")})
+    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP2.client.once_insecure("127.0.0.1", 19893, HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
     report(r)

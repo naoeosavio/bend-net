@@ -96,7 +96,7 @@ def hcl_conc(resp: HTTP.Response) -> U32:
       U32.mul(b2u(U32.is_eq(status, 200)), HTTP.x_eq(body, EARLY_BODY()))
 
 def reqs() -> List<&2, HTTP.Request>:
-  [HTTP.Request{"POST", "/early", Nil{}, body(BODY_LEN())}]
+  [HTTP.Request{"POST", "/early", Nil{}, HTTP.body_flat(body(BODY_LEN()))}]
 
 def client_conc_score(r: Result<&1, &1, U32 & String, U32>) -> U32:
   match r:

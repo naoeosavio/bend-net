@@ -11,7 +11,8 @@ import ../../lib/http.bend as HTTP
 
 def h2_echo(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP.Request{+method, +path, +headers, +body_b}:
+      +body = HTTP.body_bytes(body_b)
       do IO<HTTP.Response>:
         x : Unit <- IO.print("SRV got " ++ U32.show(U32.from_nat(HTTP.x_len(body))))
         IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})

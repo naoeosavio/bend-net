@@ -15,7 +15,8 @@ import ../../lib/http.bend as HTTP
 
 def httpx_echo(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP.Request{+method, +path, +headers, +body_b}:
+      +body = HTTP.body_bytes(body_b)
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
 
 def b2u(b: Bool) -> U32:
@@ -44,7 +45,7 @@ def client_once_score(r: Result<&1, &1, U32 & String, HTTP.Response>) -> U32:
 
 def client_once(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP2.client.once_insecure("127.0.0.1", port, HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello")})
+    r : Result<&1, &1, U32 & String, HTTP.Response> <- HTTP2.client.once_insecure("127.0.0.1", port, HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
     IO.pure(U32, client_once_score(r))
 
 # --- scen 2: the sequential batch lane ---
@@ -65,7 +66,7 @@ def total(rs: List<&2, HTTP.Response>) -> U32:
       (hit(h) + total(t) : U32)
 
 def reqs() -> List<&2, HTTP.Request>:
-  [HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-0")}, HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-1")}, HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-2")}]
+  [HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-0"))}, HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-1"))}, HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-2"))}]
 
 def client_seq_score(r: Result<&1, &1, U32 & String, List<&2, HTTP.Response>>) -> U32:
   match r:

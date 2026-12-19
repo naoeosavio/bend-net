@@ -473,7 +473,7 @@ def srv_go(sock: Socket) -> IO(Unit):
 def live(+port: U32) -> IO(U32):
   do IO<U32>:
     r : Result<&1, &1, U32 & String, HTTP.Response> <-
-      HTTP2.client.once_insecure(HOST(), port, HTTP.Request{"GET", "/x", Nil{}, Nil{}})
+      HTTP2.client.once_insecure(HOST(), port, HTTP.Request{"GET", "/x", Nil{}, HTTP.body_flat(Nil{})})
     IO.pure(U32, score(r))
 
 def listen_retry(port: U32, r: Result<&1, &1, (U32 & String), Listener>, rest: IO(Listener & U32)) -> IO(Listener & U32):

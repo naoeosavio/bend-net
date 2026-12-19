@@ -13,7 +13,8 @@ import ../../lib/http.bend as HTTP
 
 def httpx_echo(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP.Request{+method, +path, +headers, +body_b}:
+      +body = HTTP.body_bytes(body_b)
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, body})
 
 def b2u(b: Bool) -> U32:
@@ -34,7 +35,7 @@ def h(resp: HTTP.Response) -> U32:
       b2u(Bool.and(U32.is_eq(status, 200), is_want(body)))
 
 def reqs() -> List<&2, HTTP.Request>:
-  [HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-0")}, HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-1")}, HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-2")}, HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-3")}]
+  [HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-0"))}, HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-1"))}, HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-2"))}, HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-3"))}]
 
 def client_conc_score(r: Result<&1, &1, U32 & String, U32>) -> U32:
   match r:
@@ -75,7 +76,7 @@ def req2(got: Socket & Result<&1, &1, U32 & String, HTTP.Response> & HTTP.CliSt,
   do IO<U32>:
     +s12 : U32 = (s1 + score_one("hello-1", r2) : U32)
     got3 : Socket & Result<&1, &1, U32 & String, HTTP.Response> & HTTP.CliSt <-
-      HTTP2.client.request(sock2, st2, "127.0.0.1", port, HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-2")})
+      HTTP2.client.request(sock2, st2, "127.0.0.1", port, HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-2"))})
     req3(got3, s12)
 
 def req1(got: Socket & Result<&1, &1, U32 & String, HTTP.Response> & HTTP.CliSt, +port: U32) -> IO(U32):
@@ -83,7 +84,7 @@ def req1(got: Socket & Result<&1, &1, U32 & String, HTTP.Response> & HTTP.CliSt,
   do IO<U32>:
     +s1 : U32 = score_one("hello-0", r1)
     got2 : Socket & Result<&1, &1, U32 & String, HTTP.Response> & HTTP.CliSt <-
-      HTTP2.client.request(sock1, st1, "127.0.0.1", port, HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-1")})
+      HTTP2.client.request(sock1, st1, "127.0.0.1", port, HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-1"))})
     req2(got2, s1, port)
 
 def go_conn(conn: Result<&1, &1, U32 & String, Socket & HTTP.CliSt>, +port: U32) -> IO(U32):
@@ -94,7 +95,7 @@ def go_conn(conn: Result<&1, &1, U32 & String, Socket & HTTP.CliSt>, +port: U32)
       (sock0, st0) = value
       do IO<U32>:
         got1 : Socket & Result<&1, &1, U32 & String, HTTP.Response> & HTTP.CliSt <-
-          HTTP2.client.request(sock0, st0, "127.0.0.1", port, HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-0")})
+          HTTP2.client.request(sock0, st0, "127.0.0.1", port, HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-0"))})
         req1(got1, port)
 
 def client_keep(+port: U32) -> IO(U32):

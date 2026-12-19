@@ -106,7 +106,8 @@ def answer(+body: List<&2, U32>, is_empty: Bool) -> HTTP.Response:
 
 def echo(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP.Request{+method, +path, +headers, +body_b}:
+      +body = HTTP.body_bytes(body_b)
       IO.pure(HTTP.Response, answer(body, List.is_empty(&2, U32, body)))
 
 def url_of(+path: String, port: U32) -> String:
@@ -223,7 +224,7 @@ law lane_once:
 def lane_once(port):
   do IO<U32>:
     r : Result<&1, &1, U32 & String, HTTP.Response> <-
-      HTTP2.client.once_insecure(HOST(), port, HTTP.Request{"GET", "/hello", Nil{}, Nil{}})
+      HTTP2.client.once_insecure(HOST(), port, HTTP.Request{"GET", "/hello", Nil{}, HTTP.body_flat(Nil{})})
     IO.pure(U32, resp_text(r, hello()))
 
 law lane_verify:

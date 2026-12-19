@@ -352,7 +352,7 @@ def client_conn(conn: Result<&1, &1, U32 & String, Socket & HTTP.CliSt>, +port: 
     case Done{value}:
       (sock, st) = value
       do IO<U32>:
-        got : Socket & Result<&1, &1, U32 & String, HTTP.Response> & HTTP.CliSt <- HTTP2.client.request(sock, st, HOST(), port, HTTP.Request{"GET", path, Nil{}, Nil{}})
+        got : Socket & Result<&1, &1, U32 & String, HTTP.Response> & HTTP.CliSt <- HTTP2.client.request(sock, st, HOST(), port, HTTP.Request{"GET", path, Nil{}, HTTP.body_flat(Nil{})})
         client_exch(got, want)
 
 def client_req(+port: U32, +path: String, +want: List<&2, U32>) -> IO(U32):
@@ -364,7 +364,8 @@ def client_req(+port: U32, +path: String, +want: List<&2, U32>) -> IO(U32):
 
 def ok_h(req: HTTP.Request) -> IO(HTTP.Response):
   match req:
-    case HTTP.Request{method, path, headers, body}:
+    case HTTP.Request{method, path, headers, body_b}:
+      +body = HTTP.body_bytes(body_b)
       IO.pure(HTTP.Response, HTTP.Response{200, Nil{}, Nil{}})
 
 def server_side_lib(l: Listener) -> IO(String):
