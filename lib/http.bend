@@ -550,7 +550,7 @@ type H1Head is Data:
   H1Head{head: ReqHead, is_11: Bool}
 
 type Request is Data:
-  Request{method: String, path: String, headers: List<&2, Hdr>, body: List<&2, U32>}
+  Request{method: String, path: String, headers: List<&2, Hdr>, body: Body}
 
 type Response is Data:
   Response{status: U32, headers: List<&2, Hdr>, body: List<&2, U32>}
@@ -821,6 +821,34 @@ def x_rope_of.rev(+frags: List<&2, List<&2, U32>>, acc: List<&2, List<&2, U32>>)
 def x_rope_of(+frags: List<&2, List<&2, U32>>) -> List<&2, Bytes>:
   x_rope_of.go(x_rope_of.rev(frags, Nil{}), Nil{})
 
+# O corpo de um pedido como visão de rope e contagem exata.
+type Body is Data:
+  Body{rope: List<&2, Bytes>, len: U32}
+
+# Cria um corpo de uma folha a partir de bytes planos.
+def body_flat(+bs: List<&2, U32>) -> Body:
+  Body{x_rope_of([bs]), x_len32(bs)}
+
+# Cria um corpo com rope e contagem exata.
+def body_rope(+rope: List<&2, Bytes>, +len: U32) -> Body:
+  Body{rope, len}
+
+# Retorna a contagem de bytes sem achatar o corpo.
+def body_len(b: Body) -> U32:
+  match b:
+    case Body{rope, len}:
+      len
+
+# Achata a rope do corpo para bytes do fio.
+def body_bytes(b: Body) -> List<&2, U32>:
+  match b:
+    case Body{rope, len}:
+      x_rope_cat(rope)
+
+# Decodifica os bytes do corpo como texto UTF-8.
+def body_text(b: Body) -> String:
+  x_utf8_decode(body_bytes(b))
+
 # State of the H1 chunked decoder. The design note lives with the step
 # that resumes from it (x_h1.chunk_* in the H1 module).
 type ChunkSt is Data:
@@ -909,7 +937,7 @@ def client_conc.valid_go(reqs: List<&2, Request>, +host: String, +port: U32, ok:
     case Nil{}:
       ok
     case Request{method, path, headers, body} <> t:
-      client_conc.valid_go(t, host, port, Bool.and(ok, Bool.and(client.on.valid.go(host, port, path), client.on.body_ok(body))))
+      client_conc.valid_go(t, host, port, Bool.and(ok, Bool.and(client.on.valid.go(host, port, path), client.on.body_ok(body_bytes(body)))))
 
 def client_conc.valid_all(reqs: List<&2, Request>, +host: String, +port: U32) -> Bool:
   client_conc.valid_go(reqs, host, port, True{})
