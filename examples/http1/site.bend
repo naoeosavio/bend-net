@@ -54,7 +54,8 @@ def site_ans(+path: String) -> HTTP1.H1Resp:
 
 def site_handler(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{method, +path, headers, body}:
+    case HTTP.Request{method, +path, headers, body_b}:
+      +body = HTTP.body_bytes(body_b)
       site_ans(path)
 
 def server_plain(l: Listener) -> IO(String):

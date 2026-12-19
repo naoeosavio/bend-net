@@ -29,7 +29,7 @@ def echo_rope(req: HTTP1.H1Req) -> HTTP1.H1Resp:
 def echo_req(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{method, path, headers, body}:
-      HTTP1.resp(200, Nil{}, body)
+      HTTP1.resp(200, Nil{}, HTTP.body_bytes(body))
 
 def listen_retry(port: U32, r: Result<&1, &1, (U32 & String), Listener>, rest: IO(Listener & U32)) -> IO(Listener & U32):
   match r:
@@ -63,14 +63,14 @@ def score(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>) -> U32:
 def collect_side(l: Listener) -> IO(Unit):
   do IO<Unit>:
     m : Listener & Result<&1, &1, U32 & String, Socket> <- TCP.accept(l)
-    l2 : Listener <- HTTP1.server.collect.on.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~echo_req, m)
+    l2 : Listener <- HTTP1.server.on.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~echo_req, m)
     return Unit{}
 
 def post_hello(port: U32) -> IO(Result<&1, &1, U32 & String, HTTP1.H1Resp>):
-  HTTP1.client.once("127.0.0.1", port, HTTP.Request{"POST", "/rope", Nil{}, HTTP.x_str_bytes("hello")})
+  HTTP1.client.once("127.0.0.1", port, HTTP.Request{"POST", "/rope", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
 
 def post_hello_insecure(port: U32) -> IO(Result<&1, &1, U32 & String, HTTP1.H1Resp>):
-  HTTP1.client.once_insecure("127.0.0.1", port, HTTP.Request{"POST", "/rope", Nil{}, HTTP.x_str_bytes("hello")})
+  HTTP1.client.once_insecure("127.0.0.1", port, HTTP.Request{"POST", "/rope", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
 
 def main_go(b1: Listener & U32, b2: Listener & U32, b3: Listener & U32, b4: Listener & U32) -> IO(U32):
   (l1, p1) = b1

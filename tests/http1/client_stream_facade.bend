@@ -73,7 +73,7 @@ law echo_service:
 def echo_service(req):
   match req:
     case HTTP.Request{method, path, headers, body}:
-      HTTP1.resp(200, Nil{}, body)
+      HTTP1.resp(200, Nil{}, HTTP.body_bytes(body))
 
 law client:
   for +port: U32

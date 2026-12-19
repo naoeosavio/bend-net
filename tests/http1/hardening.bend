@@ -40,7 +40,7 @@ def b2u(b: Bool) -> U32:
 def echo(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{method, path, headers, body}:
-      HTTP1.resp(200, Nil{}, body)
+      HTTP1.resp(200, Nil{}, HTTP.body_bytes(body))
 
 # The head filler of the oversized case: one long header field, no blank
 # line until the end. @unsafe for the same reason the chunk test's filler
@@ -140,8 +140,8 @@ def sh(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
   match ev:
     case HTTP1.H1ReqHead{head}:
       HTTP1.H1Continue{Nil{}}
-    case HTTP1.H1ReqData{+buf, len, fin, rev}:
-      HTTP1.H1Continue{HTTP.x_rev_push(HTTP.x_take32(len, buf), rev)}
+    case HTTP1.H1ReqData{+head, +buf, len, packed, fin, +rev}:
+      HTTP1.H1Continue{HTTP1.x_h1.stream_rev_push(packed, buf, len, rev)}
 
 def server_side(l: Listener) -> IO(Unit):
   HTTP1.server.on(~echo, l)
@@ -310,8 +310,8 @@ def run_batch.go(b: Listener & U32) -> IO(U32):
     rs : Result<&1, &1, U32 & String, List<&2, HTTP1.H1Resp>> <-
       HTTP1.client.on.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close,
         conn, "localhost", pp,
-        [HTTP.Request{"GET", "/a", Nil{}, HTTP.x_str_bytes("abc")},
-         HTTP.Request{"GET", "/b", Nil{}, Nil{}}])
+        [HTTP.Request{"GET", "/a", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("abc"))},
+         HTTP.Request{"GET", "/b", Nil{}, HTTP.body_flat(Nil{})}])
     IO.pure(U32, b2u(U32.is_eq(resp_ok(rs), 2)))
 
 def run_batch(+port: U32) -> IO(U32):

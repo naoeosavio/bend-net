@@ -127,7 +127,8 @@ def h_after_known(+method: String, +path: String, +body: List<&2, U32>, known: B
 
 def h(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP.Request{+method, +path, +headers, +body_b}:
+      +body = HTTP.body_bytes(body_b)
       h_after_known(method, path, body, is_known(method))
 
 def k_sent(sent: Socket & Result<&1, &1, U32 & String, Unit>) -> IO(Unit):

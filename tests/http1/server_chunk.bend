@@ -44,7 +44,7 @@ def b2u(b: Bool) -> U32:
 def echo_body(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      HTTP1.resp(200, Nil{}, HTTP.x_str_bytes("OK:" ++ HTTP.x_bytes_str(body)))
+      HTTP1.resp(200, Nil{}, HTTP.x_str_bytes("OK:" ++ HTTP.x_bytes_str(HTTP.body_bytes(body))))
 
 # The ~K of the upgrade lane: only a 101 would call it, and this handler
 # never answers 101, so it just closes (kept a plain def, not IO.die, so a

@@ -93,7 +93,7 @@ def b2u(b: Bool) -> U32:
 def echo(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      HTTP1.resp(200, Nil{}, body)
+      HTTP1.resp(200, Nil{}, HTTP.body_bytes(body))
 
 # 3000 headers of "x-pad: aaaa": a ~39 KB block, past the old render
 # wall (Base's List.append faults near 32k cells on its first side).
@@ -111,7 +111,7 @@ def big_hs() -> List<&2, HTTP.Hdr>:
 def big_h(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      HTTP1.resp(200, big_hs(), body)
+      HTTP1.resp(200, big_hs(), HTTP.body_bytes(body))
 
 # The stream handler that never stops the read.
 def h_all(ev: HTTP1.H1CliEv) -> HTTP1.H1CliOut:
@@ -131,7 +131,7 @@ def h_cancel(ev: HTTP1.H1CliEv) -> HTTP1.H1CliOut:
 
 # Request builders.
 def req(+body: String) -> HTTP.Request:
-  HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes(body)}
+  HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes(body))}
 
 def reqs2(+a: String, +b: String) -> List<&2, HTTP.Request>:
   [req(a), req(b)]
@@ -534,7 +534,7 @@ def cli_once_big_resp(port: U32) -> IO(U32):
 # The big-header request: the client's own render must survive the
 # ~39 KB head it sends.
 def req_big() -> HTTP.Request:
-  HTTP.Request{"POST", "/echo", big_hs(), HTTP.x_str_bytes("hello")}
+  HTTP.Request{"POST", "/echo", big_hs(), HTTP.body_flat(HTTP.x_str_bytes("hello"))}
 
 def cli_req_big(port: U32) -> IO(U32):
   do IO<U32>:

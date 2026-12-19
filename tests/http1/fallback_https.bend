@@ -61,7 +61,7 @@ def echo(req: HTTP.Request) -> HTTP1.H1Resp:
       # idiom), so byte lists join with nested List.append only.
       out : List<&2, U32> = List.append(&2, U32,
         List.append(&2, U32, HTTP.x_str_bytes(path), HTTP.x_str_bytes(":")),
-        body)
+        HTTP.body_bytes(body))
       HTTP1.resp(200, [HTTP.Hdr{"X-HTTP1", "yes"}], out)
 
 def server_side(listener: Listener) -> IO(String):

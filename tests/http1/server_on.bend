@@ -63,12 +63,13 @@ def sh_echo(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
   match ev:
     case HTTP1.H1ReqHead{head}:
       HTTP1.H1Continue{Nil{}}
-    case HTTP1.H1ReqData{+buf, len, fin, +rev}:
+    case HTTP1.H1ReqData{+head, +buf, +len, packed, fin, +rev}:
       match fin:
         case True{}:
-          HTTP1.H1Respond{HTTP1.resp(200, Nil{}, HTTP.x_cat(HTTP.x_rev_push(HTTP.x_take32(len, buf), rev)))}
+          HTTP1.H1Respond{HTTP1.resp(200, Nil{},
+            HTTP.x_rope_cat(HTTP1.x_h1.stream_rev_push(packed, buf, len, rev)))}
         case False{}:
-          HTTP1.H1Continue{HTTP.x_rev_push(HTTP.x_take32(len, buf), rev)}
+          HTTP1.H1Continue{HTTP1.x_h1.stream_rev_push(packed, buf, len, rev)}
 
 # Cases 3 and 4 handler: answers the upgrade 101.
 def up_h(req: HTTP.Request) -> HTTP1.H1Resp:

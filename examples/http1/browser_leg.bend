@@ -48,7 +48,8 @@ def route_go(is_echo: Bool, is_chunk: Bool, is_close: Bool, +body: List<&2, U32>
 
 def h1_h(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{method, +path, headers, body}:
+    case HTTP.Request{method, +path, headers, body_b}:
+      +body = HTTP.body_bytes(body_b)
       route_go(is_echo(path), is_chunk(path), is_close(path), body)
 
 def ws_h(ev: WSM.WSEv) -> IO(WSM.WSOut):

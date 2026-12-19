@@ -10,7 +10,8 @@ import ../../lib/http.bend as HTTP
 
 def echo(request: HTTP.Request) -> HTTP1.H1Resp:
   match request:
-    case HTTP.Request{method, path, headers, body}:
+    case HTTP.Request{method, path, headers, body_b}:
+      +body = HTTP.body_bytes(body_b)
       HTTP1.resp(200, Nil{}, body)
 
 def serve(listener: Listener) -> IO(Unit):

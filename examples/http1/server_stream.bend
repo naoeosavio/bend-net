@@ -29,7 +29,7 @@ def h(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
   match ev:
     case HTTP1.H1ReqHead{head}:
       HTTP1.H1Continue{Nil{}}
-    case HTTP1.H1ReqData{+buf, +len, +fin, rev}:
+    case HTTP1.H1ReqData{+head, +buf, +len, packed, +fin, +rev}:
       h_data_go(over_cap(HTTP.x_take32(len, buf)), HTTP.x_take32(len, buf))
 
 law server:

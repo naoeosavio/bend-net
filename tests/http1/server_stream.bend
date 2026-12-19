@@ -45,7 +45,7 @@ def b2u(b: Bool) -> U32:
 def echo(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      HTTP1.resp(200, Nil{}, body)
+      HTTP1.resp(200, Nil{}, HTTP.body_bytes(body))
 
 # The stream handler of case 4: the head continues empty, the data
 # chunks push onto the app's own accumulator, the last chunk answers
@@ -54,12 +54,13 @@ def sh_echo(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
   match ev:
     case HTTP1.H1ReqHead{head}:
       HTTP1.H1Continue{Nil{}}
-    case HTTP1.H1ReqData{+buf, len, fin, +rev}:
+    case HTTP1.H1ReqData{+head, +buf, +len, packed, fin, +rev}:
       match fin:
         case True{}:
-          HTTP1.H1Respond{HTTP1.resp(200, Nil{}, HTTP.x_cat(HTTP.x_rev_push(HTTP.x_take32(len, buf), rev)))}
+          HTTP1.H1Respond{HTTP1.resp(200, Nil{},
+            HTTP.x_rope_cat(HTTP1.x_h1.stream_rev_push(packed, buf, len, rev)))}
         case False{}:
-          HTTP1.H1Continue{HTTP.x_rev_push(HTTP.x_take32(len, buf), rev)}
+          HTTP1.H1Continue{HTTP1.x_h1.stream_rev_push(packed, buf, len, rev)}
 
 # The stream handler of case 5: the data event cancels, so the server
 # closes without a response.
@@ -67,7 +68,7 @@ def sh_cancel(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
   match ev:
     case HTTP1.H1ReqHead{head}:
       HTTP1.H1Continue{Nil{}}
-    case HTTP1.H1ReqData{+buf, len, fin, rev}:
+    case HTTP1.H1ReqData{+head, +buf, len, packed, fin, +rev}:
       HTTP1.H1Cancel{}
 
 # The stream handler of case 6: the answer carries a CR/LF inside a
@@ -76,7 +77,7 @@ def sh_bad(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
   match ev:
     case HTTP1.H1ReqHead{head}:
       HTTP1.H1Continue{Nil{}}
-    case HTTP1.H1ReqData{+buf, len, fin, rev}:
+    case HTTP1.H1ReqData{+head, +buf, len, packed, fin, +rev}:
       HTTP1.H1Respond{HTTP1.resp(200, HTTP.Hdr{"x-echo", "v\r\nx-split: 1"} <> Nil{}, Nil{})}
 
 # Request texts.

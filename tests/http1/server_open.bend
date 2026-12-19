@@ -111,7 +111,7 @@ def up_chunk_ok(ok: Bool) -> HTTP1.H1Resp:
 def up_chunk_h(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{+method, +path, +headers, +body}:
-      up_chunk_ok(String.eq(HTTP.x_bytes_str(body), "Wikipedia"))
+      up_chunk_ok(String.eq(HTTP.x_bytes_str(HTTP.body_bytes(body)), "Wikipedia"))
 
 # The ~K passed to every side but case 5's; only case 1 calls it (the
 # other sides never answer a 101 with a rest). It proves both deliveries

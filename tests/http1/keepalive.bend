@@ -193,14 +193,14 @@ def vectors() -> U32:
 def echo(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{method, path, headers, body}:
-      HTTP1.resp(200, Nil{}, body)
+      HTTP1.resp(200, Nil{}, HTTP.body_bytes(body))
 
 # The module's fold handler (scenario G): the same echo over the module's
 # core types.
 def echo_fold(req: HTTP.Request) -> HTTP1.H1Resp:
   match req:
     case HTTP.Request{method, path, headers, body}:
-      HTTP1.resp(200, Nil{}, body)
+      HTTP1.resp(200, Nil{}, HTTP.body_bytes(body))
 
 # Scores a response of the module's core type (the ladders that read
 # through the module's client leaves).
@@ -310,7 +310,7 @@ def once_client(+port: U32) -> IO(U32):
   do IO<U32>:
     r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <-
       HTTP1.client.once_insecure("127.0.0.1", port,
-        HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello")})
+        HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
     IO.pure(U32, score_echo("hello", r))
 
 def once_side(l: Listener) -> IO(U32):
@@ -370,15 +370,10 @@ def head_drop(out: Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2,
 
 def close_sent(sent: Socket & Result<&1, &1, U32 & String, Unit>) ->
   IO(Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp>):
-  (s, r) = sent
-  match r:
-    case Fail{e}:
-      IO.pure(Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp>,
-        (s, Fail{e}))
-    case Done{u}:
-      do IO<Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp>>:
-        out : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.head(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, 0, (s, Done{Nil{}}), Nil{}, 64n, "GET", False{}, False{}, False{})
-        IO.pure(Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp>, head_drop(out))
+  do IO<Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp>>:
+    out : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <-
+      HTTP1.client.exchp.sent(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, sent, "GET", Nil{})
+    IO.pure(Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp>, head_drop(out))
 
 def close_again(got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +ans: U32) ->
   IO(U32):
@@ -510,9 +505,9 @@ def batch_score(wants: List<String>, r: Result<&1, &1, U32 & String, List<&2, HT
       batch_score_go(wants, rs, 0)
 
 def batch_reqs() -> List<&2, HTTP.Request>:
-  [HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-0")},
-   HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-1")},
-   HTTP.Request{"POST", "/echo", Nil{}, HTTP.x_str_bytes("hello-2")}]
+  [HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-0"))},
+   HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-1"))},
+   HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-2"))}]
 
 def api_batch(+port: U32) -> IO(U32):
   do IO<U32>:

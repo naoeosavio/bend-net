@@ -116,7 +116,7 @@ def score_counts(r: Result<&1, &1, U32 & String, U32 & U32>, +want_t: U32, +want
 
 def cli_once(+port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"GET", "/echo", Nil{}, Nil{}})
+    r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"GET", "/echo", Nil{}, HTTP.body_flat(Nil{})})
     IO.pure(U32, score_resp(r))
 
 def cli_stream(+port: U32) -> IO(U32):
