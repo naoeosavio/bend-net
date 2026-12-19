@@ -3809,7 +3809,7 @@ def httpx.body_of(st: HTTP.St) -> List<&2, U32>:
 def httpx.req_of(+rh: HTTP.ReqHead, +body: List<&2, U32>) -> HTTP.Request:
   match rh:
     case HTTP.ReqHead{+method, +path, +headers}:
-      HTTP.Request{method, path, headers, body}
+      HTTP.Request{method, path, headers, HTTP.body_flat(body)}
 
 # Request straight from the slot, no +rh/+body. Thin projection style:
 # the caller holds one reusable Taken bind.
@@ -3820,9 +3820,9 @@ def httpx.req_of_st(st: HTTP.St, +payload: List<&2, U32>) -> HTTP.Request:
         case Some{HTTP.SlotReq{+rh}}:
           match rh:
             case HTTP.ReqHead{+method, +path, +headers}:
-              HTTP.Request{method, path, headers, HTTP.x_cat(HTTP.x_rev_push(payload, body))}
+              HTTP.Request{method, path, headers, HTTP.body_flat(HTTP.x_cat(HTTP.x_rev_push(payload, body)))}
         case _:
-          HTTP.Request{"", "", Nil{}, HTTP.x_cat(HTTP.x_rev_push(payload, body))}
+          HTTP.Request{"", "", Nil{}, HTTP.body_flat(HTTP.x_cat(HTTP.x_rev_push(payload, body)))}
 
 def ledger.no_slots() -> List<&2, HTTP.St>:
   Nil{}
@@ -5057,7 +5057,7 @@ def client_conc.send_all(sock: Socket, +sid: U32, +host: String, +port: U32, req
       IO.pure(Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32, (sock, Done{Unit{}}, acc, pdc))
     case HTTP.Request{+method, +path, +headers, +body} <> t:
       do IO<Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32>:
-        sent : Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32 & U32 <- client.req.send(sock, sid, host, port, method, path, headers, body, cw, piw, acc, pdc)
+        sent : Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32 & U32 <- client.req.send(sock, sid, host, port, method, path, headers, HTTP.body_bytes(body), cw, piw, acc, pdc)
         client_conc.send_next(sent, sid, host, port, t, acc, cw, piw)
 
 # The answer of the last send picks the next step: a Fail keeps it, a
@@ -5777,7 +5777,7 @@ def client.loop.exch(~H: HTTP.StreamEv -> HTTP.StreamOut, sock: Socket, +st: HTT
       do IO<Socket & Result<&1, &1, U32 & String, U32 & U32> & HTTP.CliSt>:
         sent4 : Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32 & U32 <-
           client.req.send(sock, client.loop.st_sid(st), host, port,
-            method, path, headers, body, client.loop.st_cw(st), client.loop.st_piw(st), Nil{}, 0)
+            method, path, headers, HTTP.body_bytes(body), client.loop.st_cw(st), client.loop.st_piw(st), Nil{}, 0)
         client.loop.exch.sent(~H, sent4, st)
 
 # Streaming entries (TASK-058 phase 2): one, N in order and N in flight.
@@ -5803,7 +5803,7 @@ def client.stream.once.conn(~H: HTTP.StreamEv -> HTTP.StreamOut, conn: Result<&1
       (sock, st) = value
       do IO<Result<&1, &1, U32 & String, U32 & U32>>:
         out : Socket & Result<&1, &1, U32 & String, U32 & U32> & HTTP.CliSt <-
-          client.loop.exch(~H, sock, st, host, port, HTTP.Request{method, path, hs, body})
+          client.loop.exch(~H, sock, st, host, port, HTTP.Request{method, path, hs, HTTP.body_flat(body)})
         client.stream.closed(out)
 
 def client.stream.once(~H: HTTP.StreamEv -> HTTP.StreamOut, +host: String, +port: U32, +method: String, +path: String, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) ->
@@ -6021,7 +6021,7 @@ def client.request(sock: Socket, +st: HTTP.CliSt, +host: String, +port: U32, +re
       do IO<Socket & Result<&1, &1, U32 & String, HTTP.Response> & HTTP.CliSt>:
         +sent4 : Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32 & U32 <-
           client.req.send(sock, client.loop.st_sid(st), host, port,
-            method, path, headers, body, client.loop.st_cw(st), client.loop.st_piw(st), Nil{}, 0)
+            method, path, headers, HTTP.body_bytes(body), client.loop.st_cw(st), client.loop.st_piw(st), Nil{}, 0)
         out : Socket & Result<&1, &1, U32 & String, CRes> <-
           client.request.sent(httpx.sent3(sent4), httpx.sent_pdc(sent4), st)
         client.request.out(out, st)
@@ -6078,7 +6078,7 @@ def client.exch_once(+host: String, +port: U32, +req: HTTP.Request, +insecure: B
 def request.go(+host: String, +port: U32, +path: String, +method: String, +hs: List<&2, HTTP.Hdr>, +body: String, +insecure: Bool) ->
   IO(Result<&1, &1, U32 & String, String>):
   do IO<Result<&1, &1, U32 & String, String>>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- client.exch_once(host, port, HTTP.Request{method, path, hs, HTTP.x_utf8_encode(body)}, insecure)
+    r : Result<&1, &1, U32 & String, HTTP.Response> <- client.exch_once(host, port, HTTP.Request{method, path, hs, HTTP.body_flat(HTTP.x_utf8_encode(body))}, insecure)
     IO.pure(Result<&1, &1, U32 & String, String>, HTTP.x_resp_text(r))
 
 def request.fit(+host: String, +port: U32, +path: String, +method: String, +hs: List<&2, HTTP.Hdr>, +body: String, +insecure: Bool, fit: Bool) ->
@@ -6100,7 +6100,7 @@ def request_insecure(+host: String, +port: U32, +path: String, +method: String, 
 def request_bytes.go(+host: String, +port: U32, +path: String, +method: String, +hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>, +insecure: Bool) ->
   IO(Result<&1, &1, U32 & String, List<&2, U32>>):
   do IO<Result<&1, &1, U32 & String, List<&2, U32>>>:
-    r : Result<&1, &1, U32 & String, HTTP.Response> <- client.exch_once(host, port, HTTP.Request{method, path, hs, body}, insecure)
+    r : Result<&1, &1, U32 & String, HTTP.Response> <- client.exch_once(host, port, HTTP.Request{method, path, hs, HTTP.body_flat(body)}, insecure)
     IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, HTTP.x_resp_raw(r))
 
 def request_bytes.fit(+host: String, +port: U32, +path: String, +method: String, +hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>, +insecure: Bool, fit: Bool) ->
@@ -6129,7 +6129,7 @@ def fetch.url.go(secure: Bool, +host: String, port: U32, path: String, +insecure
   match secure:
     case True{}:
       do IO<Result<&1, &1, U32 & String, String>>:
-        r : Result<&1, &1, U32 & String, HTTP.Response> <- client.exch_once(host, port, HTTP.Request{"GET", path, Nil{}, Nil{}}, insecure)
+        r : Result<&1, &1, U32 & String, HTTP.Response> <- client.exch_once(host, port, HTTP.Request{"GET", path, Nil{}, HTTP.body_flat(Nil{})}, insecure)
         IO.pure(Result<&1, &1, U32 & String, String>, HTTP.x_resp_text(r))
     case False{}:
       IO.pure(Result<&1, &1, U32 & String, String>, Fail{(400, "bad scheme")})
@@ -6139,7 +6139,7 @@ def fetch_bytes.url.go(secure: Bool, +host: String, port: U32, path: String, +in
   match secure:
     case True{}:
       do IO<Result<&1, &1, U32 & String, List<&2, U32>>>:
-        r : Result<&1, &1, U32 & String, HTTP.Response> <- client.exch_once(host, port, HTTP.Request{"GET", path, Nil{}, Nil{}}, insecure)
+        r : Result<&1, &1, U32 & String, HTTP.Response> <- client.exch_once(host, port, HTTP.Request{"GET", path, Nil{}, HTTP.body_flat(Nil{})}, insecure)
         IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, HTTP.x_resp_raw(r))
     case False{}:
       IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, Fail{(400, "bad scheme")})
