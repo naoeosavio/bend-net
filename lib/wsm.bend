@@ -558,7 +558,7 @@ def wsm_client_head.render_bytes(r: Result<&1, &1, U32 & String, List<&2, U32>>)
 
 def wsm_client_head.render(+method: String, +path: String, +host: String, +port: U32, hs: List<&2, HTTP.Hdr>, +body: HTTP.Body) ->
   Result<&1, &1, U32 & String, String>:
-  wsm_client_head.render_bytes(HTTP1.x_h1.render_req.go(True{}, False{}, method, path, host, port, hs, HTTP.body_bytes(body)))
+  wsm_client_head.render_bytes(HTTP1.x_h1.render_req.go(True{}, False{}, method, path, host, port, hs, HTTP.body_bytes(body), HTTP.body_len(body)))
 
 def wsm_client_head.go(r: Result<&1, &1, U32 & String, HTTP.Request>, +host: String, +port: U32) -> Result<&1, &1, U32 & String, String>:
   match r:

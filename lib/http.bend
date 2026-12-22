@@ -22,6 +22,18 @@ def x_cat.go(+bs: List<&2, U32>, acc: List<&2, U32>) -> List<&2, U32>:
 def x_cat(+bs: List<&2, U32>) -> List<&2, U32>:
   x_cat.go(bs, Nil{})
 
+# This function reverses the list and counts it in one pass.
+def x_cat_len.go(+bs: List<&2, U32>, acc: List<&2, U32>, +n: U32) -> List<&2, U32> & U32:
+  match bs:
+    case Nil{}:
+      (acc, n)
+    case h <> t:
+      x_cat_len.go(t, h <> acc, (n + 1 : U32))
+
+# This function reverses the list and returns the count with it.
+def x_cat_len(+bs: List<&2, U32>) -> List<&2, U32> & U32:
+  x_cat_len.go(bs, Nil{}, 0)
+
 # Reversed body push (stack-safe accumulation for big bodies): one
 # tail pass, no intermediate list and no append depth. x_cat.go with
 # a non-empty seed is exactly reverse-then-prepend: walking frag
@@ -30,6 +42,18 @@ def x_cat(+bs: List<&2, U32>) -> List<&2, U32>:
 
 def x_rev_push(+frag: List<&2, U32>, +rev: List<&2, U32>) -> List<&2, U32>:
   x_cat.go(frag, rev)
+
+# This function pushes the fragment reversed and counts it in one pass.
+def x_rev_push_len.go(+frag: List<&2, U32>, +rev: List<&2, U32>, +n: U32) -> List<&2, U32> & U32:
+  match frag:
+    case Nil{}:
+      (rev, n)
+    case h <> t:
+      x_rev_push_len.go(t, h <> rev, (n + 1 : U32))
+
+# This function pushes the fragment reversed and returns its count.
+def x_rev_push_len(+frag: List<&2, U32>, +rev: List<&2, U32>) -> List<&2, U32> & U32:
+  x_rev_push_len.go(frag, rev, 0)
 
 # NOTE (Phase 13 P7): x_take/x_drop Nat deleted — zero callers (take32/
 # drop32 cover all sites). x_len stays: x_huff_decode.fuel takes Nat bl.
@@ -821,41 +845,69 @@ def x_rope_of.rev(+frags: List<&2, List<&2, U32>>, acc: List<&2, List<&2, U32>>)
 def x_rope_of(+frags: List<&2, List<&2, U32>>) -> List<&2, Bytes>:
   x_rope_of.go(x_rope_of.rev(frags, Nil{}), Nil{})
 
-# O corpo de um pedido como visão de rope e contagem exata.
-# A rope está na ordem do fio. O campo rope é opaco; use body_rope ou
+# The body of a request as a rope view and an exact count.
+# The rope is in wire order. The rope field is opaque; use body_rope or
 # body_flat.
 type Body is Data:
   Body{rope: List<&2, Bytes>, len: U32}
 
-# Esta função cria um corpo de uma folha a partir de bytes planos.
+# This function creates a one-leaf body from flat bytes.
+# The count walks the bytes one time and rides in the leaf.
 def body_flat(+bs: List<&2, U32>) -> Body:
-  Body{x_rope_of([bs]), x_len32(bs)}
+  +n : U32 = x_len32(bs)
+  Body{Bytes{bs, n, True{}, False{}} <> Nil{}, n}
 
-# Esta função cria um corpo com a rope e a contagem exata.
-# A rope de entrada deve estar na ordem inversa do fio.
-# A função inverte a rope uma vez.
+# This function creates a body from the rope and the exact count.
+# The input rope must be in reverse wire order.
+# The function reverses the rope once.
 def body_rope(+rope: List<&2, Bytes>, +len: U32) -> Body:
   Body{List.reverse(&2, Bytes, rope), len}
 
-# Esta função retorna a contagem de bytes sem achatar o corpo.
+# This function returns the byte count without flattening the body.
 def body_len(b: Body) -> U32:
   match b:
     case Body{rope, len}:
       len
 
-# Esta função achata a rope do corpo para bytes do fio.
-# Esta função chama x_rope_cat.go direto, porque a rope já está na ordem
-# do fio.
+# This function flattens one body leaf to wire bytes.
+def x_leaf_flat(leaf: Bytes) -> List<&2, U32>:
+  match leaf:
+    case Bytes{+buf, +len, whole, packed}:
+      match whole:
+        case True{}:
+          match packed:
+            case True{}:
+              x_unpack32(len, buf)
+            case False{}:
+              buf
+        case False{}:
+          match packed:
+            case True{}:
+              x_unpack32(len, x_unpack32.words(len, False{}, buf))
+            case False{}:
+              x_take32(len, buf)
+
+# This function flattens the body rope to wire bytes.
+# A one-leaf body shares or unpacks the leaf. A longer rope walks
+# the rope in wire order with x_rope_cat.go.
 def body_bytes(b: Body) -> List<&2, U32>:
   match b:
     case Body{rope, len}:
-      x_rope_cat.go(rope, Nil{})
+      match rope:
+        case Nil{}:
+          Nil{}
+        case p <> t:
+          match t:
+            case Nil{}:
+              x_leaf_flat(p)
+            case _:
+              x_rope_cat.go(rope, Nil{})
 
-# Esta função decodifica os bytes do corpo como texto UTF-8.
+# This function decodes the body bytes as UTF-8 text.
 def body_text(b: Body) -> String:
   x_utf8_decode(body_bytes(b))
 
-# Esta função monta o próximo frame e o corpo restante.
+# This function builds the next frame and the remaining body.
 def body_frame.next(+b: Bytes, +t: List<&2, Bytes>, +len: U32) ->
   Maybe<&2, Bytes> & Body:
   match b:
@@ -863,7 +915,7 @@ def body_frame.next(+b: Bytes, +t: List<&2, Bytes>, +len: U32) ->
       (Some{Bytes{buf, blen, whole, packed}},
         Body{t, (len - blen : U32)})
 
-# Esta função devolve o próximo frame do corpo e o corpo restante.
+# This function returns the next body frame and the remaining body.
 def body_frame(+b: Body) -> Maybe<&2, Bytes> & Body:
   match b:
     case Body{rope, len}:
@@ -961,7 +1013,7 @@ def client_conc.valid_go(reqs: List<&2, Request>, +host: String, +port: U32, ok:
     case Nil{}:
       ok
     case Request{method, path, headers, body} <> t:
-      client_conc.valid_go(t, host, port, Bool.and(ok, Bool.and(client.on.valid.go(host, port, path), client.on.body_ok(body_bytes(body)))))
+      client_conc.valid_go(t, host, port, Bool.and(ok, client.on.valid.go(host, port, path)))
 
 def client_conc.valid_all(reqs: List<&2, Request>, +host: String, +port: U32) -> Bool:
   client_conc.valid_go(reqs, host, port, True{})
