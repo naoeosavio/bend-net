@@ -58,15 +58,15 @@ def rv.go(r: Result<&1, &1, U32 & String, List<&2, U32>>, +want: String) -> U32:
 
 # upgrade=True keeps the handshake headers and claims no Content-Length.
 def rv.up() -> U32:
-  rv.go(HTTP1.x_h1.render_req.go(True{}, False{}, "GET", "/chat", "h", 80, up_hs(), Nil{}), "GET /chat HTTP/1.1\r\nHost: h:80\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
+  rv.go(HTTP1.x_h1.render_req.go(True{}, False{}, "GET", "/chat", "h", 80, up_hs(), Nil{}, 0), "GET /chat HTTP/1.1\r\nHost: h:80\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
 
 # upgrade=False is the old bytes: handshake headers stripped, Length 0.
 def rv.old() -> U32:
-  rv.go(HTTP1.x_h1.render_req.go(False{}, False{}, "GET", "/chat", "h", 80, up_hs(), Nil{}), "GET /chat HTTP/1.1\r\nHost: h:80\r\nContent-Length: 0\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
+  rv.go(HTTP1.x_h1.render_req.go(False{}, False{}, "GET", "/chat", "h", 80, up_hs(), Nil{}, 0), "GET /chat HTTP/1.1\r\nHost: h:80\r\nContent-Length: 0\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
 
 # upgrade=True with a body keeps the headers and still counts the bytes.
 def rv.body() -> U32:
-  rv.go(HTTP1.x_h1.render_req.go(True{}, False{}, "GET", "/chat", "h", 80, up_hs(), [104, 105]), "GET /chat HTTP/1.1\r\nHost: h:80\r\nContent-Length: 2\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\nhi")
+  rv.go(HTTP1.x_h1.render_req.go(True{}, False{}, "GET", "/chat", "h", 80, up_hs(), [104, 105], 2), "GET /chat HTTP/1.1\r\nHost: h:80\r\nContent-Length: 2\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\nhi")
 
 def rv.all() -> U32:
   (rv.up() + rv.old() + rv.body() : U32)

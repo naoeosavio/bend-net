@@ -43,18 +43,6 @@ def x_cat_len(+bs: List<&2, U32>) -> List<&2, U32> & U32:
 def x_rev_push(+frag: List<&2, U32>, +rev: List<&2, U32>) -> List<&2, U32>:
   x_cat.go(frag, rev)
 
-# This function pushes the fragment reversed and counts it in one pass.
-def x_rev_push_len.go(+frag: List<&2, U32>, +rev: List<&2, U32>, +n: U32) -> List<&2, U32> & U32:
-  match frag:
-    case Nil{}:
-      (rev, n)
-    case h <> t:
-      x_rev_push_len.go(t, h <> rev, (n + 1 : U32))
-
-# This function pushes the fragment reversed and returns its count.
-def x_rev_push_len(+frag: List<&2, U32>, +rev: List<&2, U32>) -> List<&2, U32> & U32:
-  x_rev_push_len.go(frag, rev, 0)
-
 # NOTE (Phase 13 P7): x_take/x_drop Nat deleted — zero callers (take32/
 # drop32 cover all sites). x_len stays: x_huff_decode.fuel takes Nat bl.
 def x_len.go(+bs: List<&2, U32>, acc: Nat) -> Nat:

@@ -159,24 +159,29 @@ def x_h1.render_cl.empty(upgrade: Bool) -> String:
     case False{}:
       "Content-Length: 0\r\n"
 
-def x_h1.render_cl(+body: List<&2, U32>, upgrade: Bool) -> String:
-  match body:
-    case Nil{}:
+def x_h1.render_cl(+clen: U32, upgrade: Bool) -> String:
+  match clen:
+    case 0:
       x_h1.render_cl.empty(upgrade)
-    case _ <> _:
-      "Content-Length: " ++ U32.show(HTTP.x_len32(body)) ++ "\r\n"
+    case _:
+      "Content-Length: " ++ U32.show(clen) ++ "\r\n"
 
-def x_h1.render_req.go(+upgrade: Bool, bad: Bool, +method: String, +path: String, +host: String, +port: U32, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) ->
+def x_h1.render_req.go(+upgrade: Bool, bad: Bool, +method: String, +path: String, +host: String, +port: U32, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>, +clen: U32) ->
   Result<&1, &1, U32 & String, List<&2, U32>>:
   match bad:
     case True{}:
       Fail{(400, "bad request")}
     case False{}:
-      Done{HTTP.x_cat.go(HTTP.x_rev_push(HTTP.x_str_bytes("\r\n"), x_h1.render_hs.go(hs, HTTP.x_rev_push(HTTP.x_str_bytes(method ++ " " ++ path ++ " HTTP/1.1\r\nHost: " ++ host ++ ":" ++ U32.show(port) ++ "\r\n" ++ x_h1.render_cl(body, upgrade)), Nil{}), upgrade)), body)}
+      Done{HTTP.x_cat.go(HTTP.x_rev_push(HTTP.x_str_bytes("\r\n"), x_h1.render_hs.go(hs, HTTP.x_rev_push(HTTP.x_str_bytes(method ++ " " ++ path ++ " HTTP/1.1\r\nHost: " ++ host ++ ":" ++ U32.show(port) ++ "\r\n" ++ x_h1.render_cl(clen, upgrade)), Nil{}), upgrade)), body)}
+
+# This function renders the request with a known body length.
+def x_h1.render_req_len(+method: String, +path: String, +host: String, +port: U32, +hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>, +clen: U32) ->
+  Result<&1, &1, U32 & String, List<&2, U32>>:
+  x_h1.render_req.go(False{}, x_h1.bad_req(method, path, host, hs), method, path, host, port, hs, body, clen)
 
 def x_h1.render_req(+method: String, +path: String, +host: String, +port: U32, +hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) ->
   Result<&1, &1, U32 & String, List<&2, U32>>:
-  x_h1.render_req.go(False{}, x_h1.bad_req(method, path, host, hs), method, path, host, port, hs, body)
+  x_h1.render_req_len(method, path, host, port, hs, body, HTTP.x_len32(body))
 
 def x_h1.reason(st: U32) -> String:
   match st:
@@ -209,8 +214,12 @@ def x_h1.reason(st: U32) -> String:
     case _:
       SNil{}
 
+# This function renders the response head and body with a known length.
+def x_h1.show_resp_len(+status: U32, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>, +clen: U32) -> List<&2, U32>:
+  HTTP.x_cat.go(HTTP.x_rev_push(HTTP.x_str_bytes("\r\n"), x_h1.render_hs.go(hs, HTTP.x_rev_push(HTTP.x_str_bytes("HTTP/1.1 " ++ U32.show(status) ++ " " ++ x_h1.reason(status) ++ "\r\nContent-Length: " ++ U32.show(clen) ++ "\r\n"), Nil{}), False{})), body)
+
 def x_h1.show_resp(+status: U32, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) -> List<&2, U32>:
-  HTTP.x_cat.go(HTTP.x_rev_push(HTTP.x_str_bytes("\r\n"), x_h1.render_hs.go(hs, HTTP.x_rev_push(HTTP.x_str_bytes("HTTP/1.1 " ++ U32.show(status) ++ " " ++ x_h1.reason(status) ++ "\r\nContent-Length: " ++ U32.show(HTTP.x_len32(body)) ++ "\r\n"), Nil{}), False{})), body)
+  x_h1.show_resp_len(status, hs, body, HTTP.x_len32(body))
 
 def x_h1.show_resp_head(+status: U32, hs: List<&2, HTTP.Hdr>) -> List<&2, U32>:
   HTTP.x_cat(HTTP.x_rev_push(HTTP.x_str_bytes("\r\n"), x_h1.render_hs.go(hs, HTTP.x_rev_push(HTTP.x_str_bytes("HTTP/1.1 " ++ U32.show(status) ++ " " ++ x_h1.reason(status) ++ "\r\n"), Nil{}), True{})))
@@ -263,14 +272,26 @@ def x_h1.split.test.go(+bs: List<&2, U32>, found: Bool, +w: U32) -> Bool:
 def x_h1.split.test(bs: List<&2, U32>) -> Bool:
   x_h1.split.test.go(bs, False{}, 0)
 
-# Esta função devolve os três últimos bytes do acc reverso em ordem do fio.
+# This function returns the last three bytes of the reversed acc in wire order.
 def x_h1.head_tail3(+rev: List<&2, U32>) -> List<&2, U32>:
   HTTP.x_cat(HTTP.x_take32(3, rev))
 
-# Esta função testa o terminador do head na janela final e no part novo.
-# O terminador tem quatro bytes. A janela guarda os três bytes finais.
+# This function tests the head terminator in the final window and the new part.
+# The terminator has four bytes. The window keeps the last three bytes.
 def x_h1.head_found(+rev: List<&2, U32>, +part: List<&2, U32>) -> Bool:
   x_h1.split.test(List.append(&2, U32, x_h1.head_tail3(rev), part))
+
+# This function returns the list of a reversed pair.
+def x_h1.head_fst(p: List<&2, U32> & U32) -> List<&2, U32>:
+  match p:
+    case (a, n):
+      a
+
+# This function returns the count of a reversed pair.
+def x_h1.head_snd(p: List<&2, U32> & U32) -> U32:
+  match p:
+    case (a, n):
+      n
 
 def x_h1.head_lines.cut(line_rev: String, rev: List<&2, String>) -> List<&2, String>:
   String.reverse(line_rev) <> rev
@@ -951,6 +972,18 @@ def x_h1.head_clen.go(m: Maybe<&2, U32>, +body: List<&2, U32>) -> U32:
 def x_h1.head_clen(+hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) -> U32:
   x_h1.head_clen.go(x_h1.hdr_cl(hs), body)
 
+# This function returns the header length or the known body length.
+def x_h1.head_clen_n.go(m: Maybe<&2, U32>, +clen: U32) -> U32:
+  match m:
+    case Some{n}:
+      n
+    case None{}:
+      clen
+
+# This function reads the length from the headers or the known count.
+def x_h1.head_clen_n(+hs: List<&2, HTTP.Hdr>, +clen: U32) -> U32:
+  x_h1.head_clen_n.go(x_h1.hdr_cl(hs), clen)
+
 def x_h1.chunk_init() -> HTTP.ChunkSt:
   HTTP.ChunkSt{0, 0n, 0, Nil{}}
 
@@ -1507,7 +1540,8 @@ def loop.client(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String,
     case 2:
       match found:
         case True{}:
-          loop.client(~recv, ~recvp, ~H, ~is_acc, 3, got, HTTP.x_cat(acc), 0, fuel, False{}, method, nbody, chunked, cl, pending, seen, cst, act, out, total, chunks, client.stream.parsed(HTTP.x_cat(acc)), px, rev)
+          +fwd = HTTP.x_cat(acc)
+          loop.client(~recv, ~recvp, ~H, ~is_acc, 3, got, fwd, 0, fuel, False{}, method, nbody, chunked, cl, pending, seen, cst, act, out, total, chunks, client.stream.parsed(fwd), px, rev)
         case False{}:
           loop.client(~recv, ~recvp, ~H, ~is_acc, 0, got, acc, accn, fuel, False{}, method, nbody, chunked, cl, pending, seen, cst, act, out, total, chunks, hres, px, rev)
     case 3:
@@ -1522,7 +1556,8 @@ def loop.client(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String,
       match found:
         case True{}:
           +rest = x_h1.split_rest(x_h1.split(acc))
-          loop.client(~recv, ~recvp, ~H, ~is_acc, 2, got, HTTP.x_cat(rest), HTTP.x_len32(rest), fuel, x_h1.split.test(rest), method, nbody, chunked, cl, pending, seen, cst, act, out, total, chunks, hres, px, rev)
+          +restr = HTTP.x_cat_len(rest)
+          loop.client(~recv, ~recvp, ~H, ~is_acc, 2, got, x_h1.head_fst(restr), x_h1.head_snd(restr), fuel, x_h1.split.test(rest), method, nbody, chunked, cl, pending, seen, cst, act, out, total, chunks, hres, px, rev)
         case False{}:
           match hres:
             case Fail{e}:
@@ -1753,7 +1788,7 @@ def client.openp.fit(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & St
     case True{}:
       match ok:
         case True{}:
-          client.openp.send(~recv, ~send, ~close, ~recvp, sock, x_h1.render_req.go(True{}, x_h1.bad_req(method, path, host, hs), method, path, host, port, hs, body), method)
+          client.openp.send(~recv, ~send, ~close, ~recvp, sock, x_h1.render_req.go(True{}, x_h1.bad_req(method, path, host, hs), method, path, host, port, hs, body, HTTP.x_len32(body)), method)
         case False{}:
           IO.pure(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>,
             (sock, Fail{(413, "req too large")}))
@@ -1874,7 +1909,7 @@ def client.stream.oncep.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, 
       IO.pure(Result<&1, &1, U32 & String, U32 & U32>, Fail{e})
     case Done{sock}:
       do IO<Result<&1, &1, U32 & String, U32 & U32>>:
-        out : Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>> <- client.stream.exch(~recv, ~send, ~recvp, ~H, sock, x_h1.render_req(method, path, host, port, HTTP.Hdr{"connection", "close"} <> hs, body), method, Nil{}, px)
+        out : Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>> <- client.stream.exch(~recv, ~send, ~recvp, ~H, sock, x_h1.render_req_len(method, path, host, port, HTTP.Hdr{"connection", "close"} <> hs, body, HTTP.x_len32(body)), method, Nil{}, px)
         client.stream.fin(~close, out)
 
 def client.stream.once.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: H1CliEv -> H1CliOut, conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, +method: String, +path: String, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
@@ -1903,7 +1938,7 @@ def client.oncep.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & S
       match req:
         case HTTP.Request{+method, +path, +hs, +body}:
           do IO<Result<&1, &1, U32 & String, H1Resp>>:
-            out : Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>> <- client.exchp.p(~recv, ~send, ~close, ~recvp, sock, x_h1.render_req(method, path, host, port, HTTP.Hdr{"connection", "close"} <> hs, HTTP.body_bytes(body)), method, Nil{})
+            out : Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>> <- client.exchp.p(~recv, ~send, ~close, ~recvp, sock, x_h1.render_req_len(method, path, host, port, HTTP.Hdr{"connection", "close"} <> hs, HTTP.body_bytes(body), HTTP.body_len(body)), method, Nil{})
             client.once.fin(~close, out)
 
 def client.once.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, req: HTTP.Request) -> IO(Result<&1, &1, U32 & String, H1Resp>):
@@ -1944,7 +1979,7 @@ def client.stream.onp.go(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 
           match ans:
             case ((t2, c2), resp, left):
               do IO<Result<&1, &1, U32 & String, U32 & U32>>:
-                out : Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>> <- client.stream.exch(~recv, ~send, ~recvp, ~H, s2, x_h1.render_req(method, path, host, port, hs, HTTP.body_bytes(body)), method, left, px)
+                out : Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>> <- client.stream.exch(~recv, ~send, ~recvp, ~H, s2, x_h1.render_req_len(method, path, host, port, hs, HTTP.body_bytes(body), HTTP.body_len(body)), method, left, px)
                 client.stream.onp.go(~recv, ~send, ~close, ~recvp, ~H, t, host, port, (tot + t2 : U32), (chks + c2 : U32), out, px)
 
 def client.stream.onp.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), ~H: H1CliEv -> H1CliOut, conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, reqs: List<&2, HTTP.Request>, +px: H1Px) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
@@ -1957,7 +1992,7 @@ def client.stream.onp.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U3
           client.stream.close(~close, sock, Done{(0, 0)})
         case HTTP.Request{+method, +path, +hs, +body} <> t:
           do IO<Result<&1, &1, U32 & String, U32 & U32>>:
-            out : Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>> <- client.stream.exch(~recv, ~send, ~recvp, ~H, sock, x_h1.render_req(method, path, host, port, hs, HTTP.body_bytes(body)), method, Nil{}, px)
+            out : Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>> <- client.stream.exch(~recv, ~send, ~recvp, ~H, sock, x_h1.render_req_len(method, path, host, port, hs, HTTP.body_bytes(body), HTTP.body_len(body)), method, Nil{}, px)
             client.stream.onp.go(~recv, ~send, ~close, ~recvp, ~H, t, host, port, 0, 0, out, px)
 
 def client.stream.on.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: H1CliEv -> H1CliOut, conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, reqs: List<&2, HTTP.Request>) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
@@ -1996,7 +2031,7 @@ def client.onp.go(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & Strin
         case Done{pr2}:
           (resp2, left2) = pr2
           do IO<Result<&1, &1, U32 & String, List<&2, H1Resp>>>:
-            out : Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>> <- client.exchp(~recv, ~send, ~close, ~recvp, s2, x_h1.render_req(method, path, host, port, hs, HTTP.body_bytes(body)), method, left2)
+            out : Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>> <- client.exchp(~recv, ~send, ~close, ~recvp, s2, x_h1.render_req_len(method, path, host, port, hs, HTTP.body_bytes(body), HTTP.body_len(body)), method, left2)
             client.onp.go(~recv, ~send, ~close, ~recvp, t, host, port, resp2 <> acc, out)
 
 def client.onp.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, reqs: List<&2, HTTP.Request>) -> IO(Result<&1, &1, U32 & String, List<&2, H1Resp>>):
@@ -2009,7 +2044,7 @@ def client.onp.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & Str
           client.on.close(~close, sock, Done{Nil{}})
         case HTTP.Request{+method, +path, +hs, +body} <> t:
           do IO<Result<&1, &1, U32 & String, List<&2, H1Resp>>>:
-            out : Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>> <- client.exchp(~recv, ~send, ~close, ~recvp, sock, x_h1.render_req(method, path, host, port, hs, HTTP.body_bytes(body)), method, Nil{})
+            out : Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>> <- client.exchp(~recv, ~send, ~close, ~recvp, sock, x_h1.render_req_len(method, path, host, port, hs, HTTP.body_bytes(body), HTTP.body_len(body)), method, Nil{})
             client.onp.go(~recv, ~send, ~close, ~recvp, t, host, port, Nil{}, out)
 
 def client.on.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, reqs: List<&2, HTTP.Request>) -> IO(Result<&1, &1, U32 & String, List<&2, H1Resp>>):
@@ -2175,12 +2210,12 @@ def x_h1.stream_chunk_words(packed: Bool, +buf: List<&2, U32>, len: U32) -> List
 
 type H1SrvEv is Data:
   H1ReqHead{head: HTTP.ReqHead}
-  # O campo rev guarda a rope na ordem inversa do fio.
-  # Não achate a rope a cada evento, porque o custo total fica quadrático.
+  # The rev field holds the rope in reverse wire order.
+  # Do not flatten the rope on each event, because the total cost becomes quadratic.
   H1ReqData{head: HTTP.ReqHead, buf: List<&2, U32>, len: U32, packed: Bool, fin: Bool, rev: List<&2, HTTP.Bytes>}
 type H1SrvOut is Data:
-  # O campo rev guarda a rope na ordem inversa do fio.
-  # Não achate a rope a cada evento, porque o custo total fica quadrático.
+  # The rev field holds the rope in reverse wire order.
+  # Do not flatten the rope on each event, because the total cost becomes quadratic.
   H1Continue{rev: List<&2, HTTP.Bytes>}
   H1Respond{resp: H1Resp}
   H1Cancel{}
@@ -2232,8 +2267,8 @@ def server.safe_resp(+resp: H1Resp) -> H1Resp:
 
 def server.stream.respond.go(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), s: Socket, +resp: H1Resp) -> IO(Unit):
   do IO<Unit>:
-    sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(s, x_h1.show_resp(x_h1.resp_status(resp),
-      x_h1.close_hdr(False{}, x_h1.resp_headers(resp)), x_h1.resp_flat(resp)))
+    sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(s, x_h1.show_resp_len(x_h1.resp_status(resp),
+      x_h1.close_hdr(False{}, x_h1.resp_headers(resp)), x_h1.resp_flat(resp), x_h1.resp_len(resp)))
     server.stream.sent_close(~close, sent)
 
 def server.stream.respond(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +resp: H1Resp) -> IO(Unit):
@@ -2349,9 +2384,9 @@ def server.respond.later.sent(sent: Socket & Result<&1, &1, U32 & String, Unit>)
     case Done{u}:
       IO.pure(Socket & Result<&1, &1, U32 & String, List<&2, U32>>, (s2, Fail{(0, "close")}))
 
-def server.respond.later(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), sock: Socket, +status: U32, +headers: List<&2, HTTP.Hdr>, +body: List<&2, U32>) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
+def server.respond.later(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), sock: Socket, +status: U32, +headers: List<&2, HTTP.Hdr>, +body: List<&2, U32>, +clen: U32) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   do IO<Socket & Result<&1, &1, U32 & String, List<&2, U32>>>:
-    sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(sock, x_h1.show_resp(status, x_h1.close_hdr(False{}, headers), body))
+    sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(sock, x_h1.show_resp_len(status, x_h1.close_hdr(False{}, headers), body, clen))
     w : Unit <- IO.sleep(x_h1.rst_wait())
     server.respond.later.sent(sent)
 
@@ -2360,17 +2395,17 @@ def server.respond.head(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1,
     sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(sock, x_h1.show_resp_head(101, headers))
     server.respond.head.sent(sent)
 
-def server.respond.normal(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), is_head: Bool, sock: Socket, +status: U32, +headers: List<&2, HTTP.Hdr>, +body: List<&2, U32>, +keep: Bool, +rest: List<&2, U32>) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
+def server.respond.normal(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), is_head: Bool, sock: Socket, +status: U32, +headers: List<&2, HTTP.Hdr>, +body: List<&2, U32>, +clen: U32, +keep: Bool, +rest: List<&2, U32>) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   match is_head:
     case True{}:
       +fk : Bool = x_h1.resp_keep(keep, headers)
       do IO<Socket & Result<&1, &1, U32 & String, List<&2, U32>>>:
-        sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(sock, x_h1.show_resp_head_len(status, x_h1.close_hdr(fk, headers), x_h1.head_clen(headers, body)))
+        sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(sock, x_h1.show_resp_head_len(status, x_h1.close_hdr(fk, headers), x_h1.head_clen_n(headers, clen)))
         server.sent_keep(~recv, ~send, ~close, sent, fk, rest)
     case False{}:
       +fk : Bool = x_h1.resp_keep(keep, headers)
       do IO<Socket & Result<&1, &1, U32 & String, List<&2, U32>>>:
-        sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(sock, x_h1.show_resp(status, x_h1.close_hdr(fk, headers), body))
+        sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(sock, x_h1.show_resp_len(status, x_h1.close_hdr(fk, headers), body, clen))
         server.sent_keep(~recv, ~send, ~close, sent, fk, rest)
 
 def server.respond(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), sock: Socket, +method: String, +resp: H1Resp, +keep: Bool, +rest: List<&2, U32>) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
@@ -2380,9 +2415,9 @@ def server.respond(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & Stri
         case 101:
           server.respond.head(~send, sock, headers)
         case 413:
-          server.respond.later(~send, sock, status, headers, x_h1.rope_flat(body))
+          server.respond.later(~send, sock, status, headers, x_h1.rope_flat(body), HTTP.x_rope_len(body))
         case _:
-          server.respond.normal(~recv, ~send, ~close, String.eq(method, "HEAD"), sock, status, headers, x_h1.rope_flat(body), keep, rest)
+          server.respond.normal(~recv, ~send, ~close, String.eq(method, "HEAD"), sock, status, headers, x_h1.rope_flat(body), HTTP.x_rope_len(body), keep, rest)
 
 def server.frame.head_go(nbody: Bool, chunked: Bool, +cl: U32) -> U32:
   match nbody:
@@ -2563,7 +2598,8 @@ def loop.server(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String,
     case 2:
       match found:
         case True{}:
-          loop.server(~recv, ~send, ~close, ~recvp, ~H, ~B, ~is_acc, 3, got, HTTP.x_cat(acc), 0, fuel, False{}, nbody, chunked, cl, pending, seen, cst, ans, out, server.stream.parsed(HTTP.x_cat(acc)), rev, m, p, hs, px, hb)
+          +fwd = HTTP.x_cat(acc)
+          loop.server(~recv, ~send, ~close, ~recvp, ~H, ~B, ~is_acc, 3, got, Nil{}, 0, fuel, False{}, nbody, chunked, cl, pending, seen, cst, ans, out, server.stream.parsed(fwd), rev, m, p, hs, px, hb)
         case False{}:
           loop.server(~recv, ~send, ~close, ~recvp, ~H, ~B, ~is_acc, 0, got, acc, accn, fuel, False{}, nbody, chunked, cl, pending, seen, cst, ans, out, head, rev, m, p, hs, px, hb)
     case 3:
@@ -2965,7 +3001,8 @@ def loop.open(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, L
     case 2:
       match found:
         case True{}:
-          loop.open(~recv, ~send, ~close, ~H, ~K, 3, got, HTTP.x_cat(acc), 0, fuel, False{}, nbody, chunked, cl, pending, seen, cst, ans, out, server.stream.parsed(HTTP.x_cat(acc)), rev, m, p, hs)
+          +fwd = HTTP.x_cat(acc)
+          loop.open(~recv, ~send, ~close, ~H, ~K, 3, got, Nil{}, 0, fuel, False{}, nbody, chunked, cl, pending, seen, cst, ans, out, server.stream.parsed(fwd), rev, m, p, hs)
         case False{}:
           loop.open(~recv, ~send, ~close, ~H, ~K, 0, got, acc, accn, fuel, False{}, nbody, chunked, cl, pending, seen, cst, ans, out, head, rev, m, p, hs)
     case 3:
