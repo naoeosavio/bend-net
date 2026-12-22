@@ -822,6 +822,8 @@ def x_rope_of(+frags: List<&2, List<&2, U32>>) -> List<&2, Bytes>:
   x_rope_of.go(x_rope_of.rev(frags, Nil{}), Nil{})
 
 # O corpo de um pedido como visão de rope e contagem exata.
+# A rope está na ordem do fio. O campo rope é opaco; use body_rope ou
+# body_flat.
 type Body is Data:
   Body{rope: List<&2, Bytes>, len: U32}
 
@@ -830,8 +832,9 @@ def body_flat(+bs: List<&2, U32>) -> Body:
   Body{x_rope_of([bs]), x_len32(bs)}
 
 # Cria um corpo com rope e contagem exata.
+# A rope entra na ordem interna do fio e é invertida uma vez.
 def body_rope(+rope: List<&2, Bytes>, +len: U32) -> Body:
-  Body{rope, len}
+  Body{List.reverse(&2, Bytes, rope), len}
 
 # Retorna a contagem de bytes sem achatar o corpo.
 def body_len(b: Body) -> U32:
@@ -843,11 +846,28 @@ def body_len(b: Body) -> U32:
 def body_bytes(b: Body) -> List<&2, U32>:
   match b:
     case Body{rope, len}:
-      x_rope_cat(rope)
+      x_rope_cat(List.reverse(&2, Bytes, rope))
 
 # Decodifica os bytes do corpo como texto UTF-8.
 def body_text(b: Body) -> String:
   x_utf8_decode(body_bytes(b))
+
+# Devolve o próximo frame do corpo e o corpo restante.
+def body_frame.next(+b: Bytes, +t: List<&2, Bytes>, +len: U32) ->
+  Maybe<&2, Bytes> & Body:
+  match b:
+    case Bytes{buf, +blen, whole, packed}:
+      (Some{Bytes{buf, blen, whole, packed}},
+        Body{t, (len - blen : U32)})
+
+def body_frame(+b: Body) -> Maybe<&2, Bytes> & Body:
+  match b:
+    case Body{rope, len}:
+      match rope:
+        case Nil{}:
+          (None{}, Body{Nil{}, 0})
+        case b <> t:
+          body_frame.next(b, t, len)
 
 # State of the H1 chunked decoder. The design note lives with the step
 # that resumes from it (x_h1.chunk_* in the H1 module).

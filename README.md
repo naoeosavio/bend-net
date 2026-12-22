@@ -116,9 +116,12 @@ The `Data` types are the contract between the modules: `Hdr`, `ReqHead`,
 `CStreamEv`, `CStreamOut`. Every constructor lives in `lib/http.bend`:
 Bend keeps one constructor namespace per file. A request is
 `Request{method, path, headers, body}` with `body: Body`; the body view
-answers `body_len`, `body_bytes`, `body_text`, `body_flat` and
-`body_rope`. A response is `Response{status, headers, body}`; a header is
-`Hdr{name, value}`.
+answers `body_len`, `body_bytes`, `body_text`, `body_flat`,
+`body_rope` and `body_frame`. The `Body` rope is opaque and stored in
+wire order. `body_flat(bs)` builds a one-leaf body. Only `body_bytes` and
+`body_text` flatten it. The `body_frame` view reads one `Bytes` frame and
+the remaining body. A response is `Response{status, headers, body}`; a
+header is `Hdr{name, value}`.
 
 Binary socket effects (`lib/tcp.bend`, import as `TCP`) — the byte-level
 twin of Base's `TCP.send`/`TCP.recv`, so frames never go through UTF-8:

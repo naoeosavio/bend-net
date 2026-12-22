@@ -1,7 +1,7 @@
 # io (server_body): o servidor H1 com buffer entrega o corpo como Body.
 # O handler que ignora o corpo não achata a rope. O handler que lê o
 # corpo chama body_bytes. Os acessores respondem tamanho, bytes e texto.
-# Golden 6.
+# Golden 8.
 import Base
 import ../../lib/tcp.bend as TCP
 import ../../lib/http1.bend as HTTP1
@@ -25,10 +25,75 @@ def leaf_count(xs: List<&2, HTTP.Bytes>) -> U32:
 
 # Cria uma rope de duas folhas que forma "hello".
 def sample_body() -> HTTP.Body:
-  HTTP.Body{
-    HTTP.x_rope_of([HTTP.x_str_bytes("lo"), HTTP.x_str_bytes("hel")]),
-    5
-  }
+  HTTP.body_rope(
+    HTTP.x_rope_of([HTTP.x_str_bytes("lo"), HTTP.x_str_bytes("hel")]), 5)
+
+
+# Cria um corpo de quatro chunks distintos que forma "aabbccdd".
+def frames_body() -> HTTP.Body:
+  HTTP.body_rope(
+    HTTP.x_rope_of([
+      HTTP.x_str_bytes("dd"), HTTP.x_str_bytes("cc"),
+      HTTP.x_str_bytes("bb"), HTTP.x_str_bytes("aa")]), 8)
+
+# Coleta as folhas do corpo na ordem lida.
+def frame_collect(fuel: Nat, res: Maybe<&2, HTTP.Bytes> & HTTP.Body,
+  acc: List<&2, HTTP.Bytes>) -> List<&2, HTTP.Bytes>:
+  match fuel:
+    case 0n:
+      acc
+    case 1n+f:
+      match res:
+        case (m, rest):
+          match m:
+            case Some{+b}:
+              frame_collect(f, HTTP.body_frame(rest), b <> acc)
+            case None{}:
+              acc
+
+# Coleta o len restante depois de cada leitura.
+def frame_left(fuel: Nat, res: Maybe<&2, HTTP.Bytes> & HTTP.Body,
+  acc: List<&2, U32>) -> List<&2, U32>:
+  match fuel:
+    case 0n:
+      acc
+    case 1n+f:
+      match res:
+        case (m, +rest):
+          match m:
+            case Some{_b}:
+              +l : U32 = HTTP.body_len(rest)
+              frame_left(f, HTTP.body_frame(rest), l <> acc)
+            case None{}:
+              +l : U32 = HTTP.body_len(rest)
+              l <> acc
+
+# Compara duas listas de U32.
+def u32s_eq(+xs: List<&2, U32>, +ys: List<&2, U32>) -> Bool:
+  match xs:
+    case Nil{}:
+      match ys:
+        case Nil{}:
+          True{}
+        case _ <> _:
+          False{}
+    case +h <> t:
+      match ys:
+        case +q <> r:
+          Bool.and(U32.is_eq(h, q), u32s_eq(t, r))
+        case Nil{}:
+          False{}
+
+# Verifica a ordem dos chunks e o len restante em cada leitura.
+def frames_score() -> U32:
+  +leaves = frame_collect(4n, HTTP.body_frame(frames_body()), Nil{})
+  +whole = HTTP.x_rope_cat(leaves)
+  +ok_whole = U32.is_eq(
+    HTTP.x_eq(whole, HTTP.x_str_bytes("aabbccdd")), 1)
+  +lefts = frame_left(5n, HTTP.body_frame(frames_body()), Nil{})
+  +want : List<&2, U32> = [6, 4, 2, 0, 0]
+  +ok_left = b2u(u32s_eq(List.reverse(&2, U32, lefts), want))
+  (b2u(ok_whole) + ok_left : U32)
 
 # Verifica os três acessores de Body.
 def accessor_score() -> U32:
@@ -125,7 +190,7 @@ def wire_go(b1: Listener & U32, b2: Listener & U32) -> IO(U32):
     c2 : Chan(Unit) <- IO.fork(Unit, HTTP1.server.once(~read_h, l2))
     r2 : Result<&1, &1, U32 & String, HTTP1.H1Resp> <- post(p2)
     +total : U32 = (accessor_score() + handoff_score()
-      + status_score(r1) + echo_score(r2) : U32)
+      + frames_score() + status_score(r1) + echo_score(r2) : U32)
     w : Unit <- IO.print(U32.show(total))
     z : Unit <- IO.die(Unit, 0, "")
     IO.pure(U32, total)
@@ -136,4 +201,4 @@ def main() -> IO(U32):
     b2 : Listener & U32 <- listen_any(32n, 20821)
     wire_go(b1, b2)
 
-#|6
+#|8
