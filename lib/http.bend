@@ -832,7 +832,8 @@ def body_flat(+bs: List<&2, U32>) -> Body:
   Body{x_rope_of([bs]), x_len32(bs)}
 
 # Cria um corpo com rope e contagem exata.
-# A rope entra na ordem interna do fio e é invertida uma vez.
+# A rope de entrada usa a ordem interna invertida do fio. Esta função
+# inverte uma vez para guardar a rope na ordem do fio.
 def body_rope(+rope: List<&2, Bytes>, +len: U32) -> Body:
   Body{List.reverse(&2, Bytes, rope), len}
 
@@ -843,10 +844,11 @@ def body_len(b: Body) -> U32:
       len
 
 # Achata a rope do corpo para bytes do fio.
+# A rope já está na ordem do fio; x_rope_cat.go achata nessa ordem.
 def body_bytes(b: Body) -> List<&2, U32>:
   match b:
     case Body{rope, len}:
-      x_rope_cat(List.reverse(&2, Bytes, rope))
+      x_rope_cat.go(rope, Nil{})
 
 # Decodifica os bytes do corpo como texto UTF-8.
 def body_text(b: Body) -> String:
