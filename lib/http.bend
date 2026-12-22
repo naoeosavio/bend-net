@@ -827,34 +827,35 @@ def x_rope_of(+frags: List<&2, List<&2, U32>>) -> List<&2, Bytes>:
 type Body is Data:
   Body{rope: List<&2, Bytes>, len: U32}
 
-# Cria um corpo de uma folha a partir de bytes planos.
+# Esta função cria um corpo de uma folha a partir de bytes planos.
 def body_flat(+bs: List<&2, U32>) -> Body:
   Body{x_rope_of([bs]), x_len32(bs)}
 
-# Cria um corpo com rope e contagem exata.
-# A rope de entrada usa a ordem interna invertida do fio. Esta função
-# inverte uma vez para guardar a rope na ordem do fio.
+# Esta função cria um corpo com a rope e a contagem exata.
+# A rope de entrada deve estar na ordem inversa do fio.
+# A função inverte a rope uma vez.
 def body_rope(+rope: List<&2, Bytes>, +len: U32) -> Body:
   Body{List.reverse(&2, Bytes, rope), len}
 
-# Retorna a contagem de bytes sem achatar o corpo.
+# Esta função retorna a contagem de bytes sem achatar o corpo.
 def body_len(b: Body) -> U32:
   match b:
     case Body{rope, len}:
       len
 
-# Achata a rope do corpo para bytes do fio.
-# A rope já está na ordem do fio; x_rope_cat.go achata nessa ordem.
+# Esta função achata a rope do corpo para bytes do fio.
+# Esta função chama x_rope_cat.go direto, porque a rope já está na ordem
+# do fio.
 def body_bytes(b: Body) -> List<&2, U32>:
   match b:
     case Body{rope, len}:
       x_rope_cat.go(rope, Nil{})
 
-# Decodifica os bytes do corpo como texto UTF-8.
+# Esta função decodifica os bytes do corpo como texto UTF-8.
 def body_text(b: Body) -> String:
   x_utf8_decode(body_bytes(b))
 
-# Devolve o próximo frame do corpo e o corpo restante.
+# Esta função monta o próximo frame e o corpo restante.
 def body_frame.next(+b: Bytes, +t: List<&2, Bytes>, +len: U32) ->
   Maybe<&2, Bytes> & Body:
   match b:
@@ -862,6 +863,7 @@ def body_frame.next(+b: Bytes, +t: List<&2, Bytes>, +len: U32) ->
       (Some{Bytes{buf, blen, whole, packed}},
         Body{t, (len - blen : U32)})
 
+# Esta função devolve o próximo frame do corpo e o corpo restante.
 def body_frame(+b: Body) -> Maybe<&2, Bytes> & Body:
   match b:
     case Body{rope, len}:
