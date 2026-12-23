@@ -2253,17 +2253,18 @@ def server.stream.sent_close(~close: Socket -> IO(Unit), sent: Socket & Result<&
   (s, r) = sent
   close(s)
 
-def server.safe_resp.go(+status: U32, +headers: List<&2, HTTP.Hdr>, +body: List<&2, U32>, bad: Bool) ->
+# This function keeps the response when the headers are valid.
+# An invalid header list answers a 500 with no body.
+def server.safe_resp.go(+resp: H1Resp, bad: Bool) ->
   H1Resp:
   match bad:
     case True{}:
       H1Resp{500, Nil{}, Nil{}}
     case False{}:
-      resp(status, headers, body)
+      resp
 
 def server.safe_resp(+resp: H1Resp) -> H1Resp:
-  server.safe_resp.go(x_h1.resp_status(resp), x_h1.resp_headers(resp), x_h1.resp_flat(resp),
-    x_h1.bad_hdrs(x_h1.resp_headers(resp)))
+  server.safe_resp.go(resp, x_h1.bad_hdrs(x_h1.resp_headers(resp)))
 
 def server.stream.respond.go(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), s: Socket, +resp: H1Resp) -> IO(Unit):
   do IO<Unit>:
