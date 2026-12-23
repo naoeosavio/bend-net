@@ -126,7 +126,10 @@ def x_h1.render_hs.skip(+n: String, +v: String, rev: List<&2, U32>, skip: Bool) 
     case True{}:
       rev
     case False{}:
-      HTTP.x_rev_push(HTTP.x_str_bytes(n ++ ": " ++ v ++ "\r\n"), rev)
+      +a0 = HTTP.x_str_rev_push(n, rev)
+      +a1 = HTTP.x_str_rev_push(": ", a0)
+      +a2 = HTTP.x_str_rev_push(v, a1)
+      HTTP.x_str_rev_push("\r\n", a2)
 
 def x_h1.render_hs.close(is_conn: Bool, +v: String) -> Bool:
   match is_conn:
@@ -166,13 +169,26 @@ def x_h1.render_cl(+clen: U32, upgrade: Bool) -> String:
     case _:
       "Content-Length: " ++ U32.show(clen) ++ "\r\n"
 
+def x_h1.rev_head_line(+method: String, +path: String, +host: String, +port: U32, +clen: U32, upgrade: Bool) -> List<&2, U32>:
+  +a = HTTP.x_str_rev_push(method, Nil{})
+  +b = HTTP.x_str_rev_push(" ", a)
+  +c = HTTP.x_str_rev_push(path, b)
+  +d = HTTP.x_str_rev_push(" HTTP/1.1\r\nHost: ", c)
+  +e = HTTP.x_str_rev_push(host, d)
+  +f = HTTP.x_str_rev_push(":", e)
+  +g = HTTP.x_str_rev_push(U32.show(port), f)
+  +h = HTTP.x_str_rev_push("\r\n", g)
+  HTTP.x_str_rev_push(x_h1.render_cl(clen, upgrade), h)
+
 def x_h1.render_req.go(+upgrade: Bool, bad: Bool, +method: String, +path: String, +host: String, +port: U32, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>, +clen: U32) ->
   Result<&1, &1, U32 & String, List<&2, U32>>:
   match bad:
     case True{}:
       Fail{(400, "bad request")}
     case False{}:
-      Done{HTTP.x_cat.go(HTTP.x_rev_push(HTTP.x_str_bytes("\r\n"), x_h1.render_hs.go(hs, HTTP.x_rev_push(HTTP.x_str_bytes(method ++ " " ++ path ++ " HTTP/1.1\r\nHost: " ++ host ++ ":" ++ U32.show(port) ++ "\r\n" ++ x_h1.render_cl(clen, upgrade)), Nil{}), upgrade)), body)}
+      +rev0 = x_h1.rev_head_line(method, path, host, port, clen, upgrade)
+      +rev1 = x_h1.render_hs.go(hs, rev0, upgrade)
+      Done{HTTP.x_cat.go(HTTP.x_str_rev_push("\r\n", rev1), body)}
 
 # This function renders the request with a known body length.
 def x_h1.render_req_len(+method: String, +path: String, +host: String, +port: U32, +hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>, +clen: U32) ->
@@ -214,18 +230,41 @@ def x_h1.reason(st: U32) -> String:
     case _:
       SNil{}
 
+def x_h1.rev_resp_head.cl(with_cl: Bool, +clen: U32, +rev: List<&2, U32>) -> List<&2, U32>:
+  match with_cl:
+    case True{}:
+      +f = HTTP.x_str_rev_push("Content-Length: ", rev)
+      +g = HTTP.x_str_rev_push(U32.show(clen), f)
+      HTTP.x_str_rev_push("\r\n", g)
+    case False{}:
+      rev
+
+def x_h1.rev_resp_head(+status: U32, +clen: U32, with_cl: Bool) -> List<&2, U32>:
+  +a = HTTP.x_str_rev_push("HTTP/1.1 ", Nil{})
+  +b = HTTP.x_str_rev_push(U32.show(status), a)
+  +c = HTTP.x_str_rev_push(" ", b)
+  +d = HTTP.x_str_rev_push(x_h1.reason(status), c)
+  +e = HTTP.x_str_rev_push("\r\n", d)
+  x_h1.rev_resp_head.cl(with_cl, clen, e)
+
 # This function renders the response head and body with a known length.
 def x_h1.show_resp_len(+status: U32, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>, +clen: U32) -> List<&2, U32>:
-  HTTP.x_cat.go(HTTP.x_rev_push(HTTP.x_str_bytes("\r\n"), x_h1.render_hs.go(hs, HTTP.x_rev_push(HTTP.x_str_bytes("HTTP/1.1 " ++ U32.show(status) ++ " " ++ x_h1.reason(status) ++ "\r\nContent-Length: " ++ U32.show(clen) ++ "\r\n"), Nil{}), False{})), body)
+  +rev0 = x_h1.rev_resp_head(status, clen, True{})
+  +rev1 = x_h1.render_hs.go(hs, rev0, False{})
+  HTTP.x_cat.go(HTTP.x_str_rev_push("\r\n", rev1), body)
 
 def x_h1.show_resp(+status: U32, hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) -> List<&2, U32>:
   x_h1.show_resp_len(status, hs, body, HTTP.x_len32(body))
 
 def x_h1.show_resp_head(+status: U32, hs: List<&2, HTTP.Hdr>) -> List<&2, U32>:
-  HTTP.x_cat(HTTP.x_rev_push(HTTP.x_str_bytes("\r\n"), x_h1.render_hs.go(hs, HTTP.x_rev_push(HTTP.x_str_bytes("HTTP/1.1 " ++ U32.show(status) ++ " " ++ x_h1.reason(status) ++ "\r\n"), Nil{}), True{})))
+  +rev0 = x_h1.rev_resp_head(status, 0, False{})
+  +rev1 = x_h1.render_hs.go(hs, rev0, True{})
+  HTTP.x_cat(HTTP.x_str_rev_push("\r\n", rev1))
 
 def x_h1.show_resp_head_len(+status: U32, hs: List<&2, HTTP.Hdr>, +clen: U32) -> List<&2, U32>:
-  HTTP.x_cat(HTTP.x_rev_push(HTTP.x_str_bytes("\r\n"), x_h1.render_hs.go(hs, HTTP.x_rev_push(HTTP.x_str_bytes("HTTP/1.1 " ++ U32.show(status) ++ " " ++ x_h1.reason(status) ++ "\r\nContent-Length: " ++ U32.show(clen) ++ "\r\n"), Nil{}), False{})))
+  +rev0 = x_h1.rev_resp_head(status, clen, True{})
+  +rev1 = x_h1.render_hs.go(hs, rev0, False{})
+  HTTP.x_cat(HTTP.x_str_rev_push("\r\n", rev1))
 
 def x_h1.split.go(+bs: List<&2, U32>, found: Bool, +w: U32, acc: List<&2, U32>) -> List<&2, U32> & List<&2, U32> & Bool:
   match bs:
@@ -553,16 +592,26 @@ def x_h1.res_lift(r: Result<&1, &1, U32 & String, U32 & Bool>) -> Result<&1, &1,
 def x_h1.is_blank(+l: String) -> Bool:
   Bool.or(String.is_empty(l), String.eq(l, "\r"))
 
-def x_h1.field_scan.go(+s: String, +pos: U32, +found: Bool, hit: U32) -> Bool & U32:
+def x_h1.colon_head(+s: String) -> Bool:
   match s:
     case SNil{}:
-      (found, hit)
+      False{}
     case SCon{+h, +t}:
-      +is_col = Char.is_eq(h, ':')
-      x_h1.field_scan.go(t, (pos + 1 : U32), Bool.or(found, is_col), Bool.pick(U32, Bool.and(is_col, Bool.not(found)), pos, hit))
+      Char.is_eq(h, ':')
+
+def x_h1.field_scan.go(+s: String, +pos: U32, found: Bool, hit: U32, is_col: Bool) -> Bool & U32:
+  match s found is_col:
+    case SNil{} False{} _:
+      (False{}, hit)
+    case SCon{+h, +t} False{} True{}:
+      (True{}, pos)
+    case SCon{+h, +t} False{} False{}:
+      x_h1.field_scan.go(t, (pos + 1 : U32), False{}, hit, x_h1.colon_head(t))
+    case _ True{} _:
+      (True{}, hit)
 
 def x_h1.field_scan(+s: String) -> Bool & U32:
-  x_h1.field_scan.go(s, 0, False{}, 0)
+  x_h1.field_scan.go(s, 0, False{}, 0, x_h1.colon_head(s))
 
 def x_h1.parse_hs.named(+n: String, clean: Bool, +l1: String, +idx: U32, rev: List<&2, HTTP.Hdr>) -> U32 & List<&2, HTTP.Hdr>:
   match clean:
@@ -570,6 +619,22 @@ def x_h1.parse_hs.named(+n: String, clean: Bool, +l1: String, +idx: U32, rev: Li
       (0, HTTP.Hdr{n, String.trim(HTTP.x_str_drop32(l1, (idx + 1 : U32)))} <> rev)
     case False{}:
       (2, rev)
+
+def x_h1.name_clean.go(+s: String, last_ok: Bool) -> Bool:
+  match s:
+    case SNil{}:
+      last_ok
+    case SCon{+h, +t}:
+      x_h1.name_clean.go(t, Bool.not(Char.is_space(h)))
+
+# This function tests that a field name has no edge space, like String.trim.
+def x_h1.name_clean(+s: String) -> Bool:
+  match s:
+    case SNil{}:
+      True{}
+    case SCon{+h, +t}:
+      Bool.and(Bool.not(Char.is_space(h)),
+        x_h1.name_clean.go(t, Bool.not(Char.is_space(h))))
 
 def x_h1.parse_hs.scanned(blank: Bool, +l1: String, rev: List<&2, HTTP.Hdr>, found_idx: Bool & U32) -> U32 & List<&2, HTTP.Hdr>:
   match blank:
@@ -583,12 +648,12 @@ def x_h1.parse_hs.scanned(blank: Bool, +l1: String, rev: List<&2, HTTP.Hdr>, fou
               (2, rev)
             case True{}:
               +n = String.take(l1, U32.to_nat(idx))
-              x_h1.parse_hs.named(n, String.eq(n, String.trim(n)), l1, idx, rev)
+              x_h1.parse_hs.named(n, x_h1.name_clean(n), l1, idx, rev)
 
 def x_h1.parse_hs.comb(ph: U32, +h: String, rev: List<&2, HTTP.Hdr>) -> U32 & List<&2, HTTP.Hdr>:
   match ph:
     case 0:
-      +l1 = String.trim(h)
+      +l1 = String.trim_start(h)
       x_h1.parse_hs.scanned(x_h1.is_blank(h), l1, rev, x_h1.field_scan(l1))
     case _:
       (ph, rev)
@@ -1416,15 +1481,22 @@ def x_h1.words_of(leaf: HTTP.Bytes) -> List<&2, U32>:
     case HTTP.Bytes{buf, len, whole, packed}:
       buf
 
-def x_h1.stream_chunk_leaf(packed: Bool, +buf: List<&2, U32>, +len: U32) -> HTTP.Bytes:
-  match packed:
-    case True{}:
+def x_h1.stream_chunk_leaf(packed: Bool, whole: Bool, +buf: List<&2, U32>, +len: U32) -> HTTP.Bytes:
+  match packed whole:
+    case True{} True{}:
+      HTTP.Bytes{buf, len, True{}, True{}}
+    case False{} True{}:
+      HTTP.x_pack32(buf)
+    case True{} False{}:
       HTTP.Bytes{buf, len, False{}, True{}}
-    case False{}:
+    case False{} False{}:
       HTTP.x_pack32(HTTP.x_take32(len, buf))
 
+def x_h1.stream_rev_push_whole(packed: Bool, whole: Bool, +buf: List<&2, U32>, +len: U32, +rev: List<&2, HTTP.Bytes>) -> List<&2, HTTP.Bytes>:
+  x_h1.stream_chunk_leaf(packed, whole, buf, len) <> rev
+
 def x_h1.stream_rev_push(packed: Bool, +buf: List<&2, U32>, +len: U32, +rev: List<&2, HTTP.Bytes>) -> List<&2, HTTP.Bytes>:
-  x_h1.stream_chunk_leaf(packed, buf, len) <> rev
+  x_h1.stream_rev_push_whole(packed, False{}, buf, len, rev)
 
 def client.stream.head_go(nbody: Bool) -> U32:
   match nbody:
@@ -1487,10 +1559,10 @@ def client.err_out(got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, e:
   (s, _r) = got
   (s, Fail{e})
 
-def client.acc.push(is_acc: Bool, packed: Bool, +buf: List<&2, U32>, +len: U32, +rev: List<&2, HTTP.Bytes>) -> List<&2, HTTP.Bytes>:
+def client.acc.push(is_acc: Bool, packed: Bool, whole: Bool, +buf: List<&2, U32>, +len: U32, +rev: List<&2, HTTP.Bytes>) -> List<&2, HTTP.Bytes>:
   match is_acc:
     case True{}:
-      x_h1.stream_rev_push(packed, buf, len, rev)
+      x_h1.stream_rev_push_whole(packed, whole, buf, len, rev)
     case False{}:
       rev
 
@@ -1608,7 +1680,7 @@ def loop.client(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String,
                   +fin2 = Bool.pick(Bool, Bool.and(chunked, fin), False{}, fin)
                   +pl2 = Bool.pick(U32, pw, (pl - len : U32), pl)
                   +pk = Bool.and(pw, Bool.not(chunked))
-                  +rev2 = client.acc.push(is_acc, pk, buf, len, rev)
+                  +rev2 = client.acc.push(is_acc, pk, whole, buf, len, rev)
                   loop.client(~recv, ~recvp, ~H, ~is_acc, 7, got, Nil{}, 0, fuel, False{}, method, nbody, chunked, cl, rest, seen2, st2, client.stream.data_act(H(H1CliData{buf, len, fin2}), fin2), (x_h1.chunk_init(), H1End{Nil{}}), (total + len : U32), (chunks + 1 : U32), hres, H1Px{pw, pl2, words, n}, rev2)
             case H1Need{missing, +rest}:
               loop.client(~recv, ~recvp, ~H, ~is_acc, 9, got, Nil{}, 0, fuel, False{}, method, nbody, chunked, cl, rest, seen, st2, act, (x_h1.chunk_init(), H1End{Nil{}}), total, chunks, hres, px, rev)
@@ -2201,11 +2273,15 @@ def fetch_response(+url: String) -> IO(Result<&1, &1, U32 & String, H1Resp>):
 def fetch_response_insecure(+url: String) -> IO(Result<&1, &1, U32 & String, H1Resp>):
   fetch_response.r(HTTP.x_url.read(url), True{})
   
-def x_h1.stream_chunk_words(packed: Bool, +buf: List<&2, U32>, len: U32) -> List<&2, U32>:
-  match packed:
-    case True{}:
+def x_h1.stream_chunk_words(packed: Bool, whole: Bool, +buf: List<&2, U32>, len: U32) -> List<&2, U32>:
+  match packed whole:
+    case True{} True{}:
+      buf
+    case False{} True{}:
+      buf
+    case True{} False{}:
       HTTP.x_take32(U32.div((len + 3 : U32), 4), buf)
-    case False{}:
+    case False{} False{}:
       HTTP.x_take32(len, buf)
 
 type H1SrvEv is Data:
@@ -2556,7 +2632,7 @@ def server.chunk.anssel(is_acc: Bool, ans6: U32 & List<&2, HTTP.Bytes> & H1Resp)
     case False{}:
       ans6
 
-def server.buf.push_if(is_acc: Bool, over: Bool, hb: Socket & H1Resp, +buf: List<&2, U32>, +len: U32, +packed: Bool) -> IO(Socket & H1Resp):
+def server.buf.push_if(is_acc: Bool, over: Bool, hb: Socket & H1Resp, +buf: List<&2, U32>, +len: U32, +packed: Bool, whole: Bool) -> IO(Socket & H1Resp):
   match is_acc:
     case True{}:
       match over:
@@ -2565,7 +2641,7 @@ def server.buf.push_if(is_acc: Bool, over: Bool, hb: Socket & H1Resp, +buf: List
         case False{}:
           (b, resp) = hb
           do IO<Socket & H1Resp>:
-            b2 : Socket <- BUF.buf_push(b, x_h1.stream_chunk_words(packed, buf, len), len, packed)
+            b2 : Socket <- BUF.buf_push(b, x_h1.stream_chunk_words(packed, whole, buf, len), len, packed)
             IO.pure(Socket & H1Resp, (b2, resp))
     case False{}:
       IO.pure(Socket & H1Resp, hb)
@@ -2673,7 +2749,7 @@ def loop.server(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String,
                   +ans6 = server.stream.data_act(H(H1ReqData{HTTP.ReqHead{m, p, hs}, buf, len, pk, fin2, rev}), fin2)
                   +np6 = Bool.pick(U32, over, 11, Bool.pick(U32, is_acc, Bool.pick(U32, fin2, 14, 7), 7))
                   do IO<Unit>:
-                    hb2 : Socket & H1Resp <- server.buf.push_if(is_acc, over, hb, buf, len, pk)
+                    hb2 : Socket & H1Resp <- server.buf.push_if(is_acc, over, hb, buf, len, pk, whole)
                     loop.server(~recv, ~send, ~close, ~recvp, ~H, ~B, ~is_acc, np6, got, acc, accn, fuel, False{}, nbody, chunked, cl, rest, seen2, st2, server.chunk.anssel(is_acc, ans6), (x_h1.chunk_init(), H1End{Nil{}}), head, rev, m, p, hs, H1Px{pw, pl2, words, n}, hb2)
             case H1Need{missing, +rest}:
               loop.server(~recv, ~send, ~close, ~recvp, ~H, ~B, ~is_acc, 12, got, acc, accn, fuel, False{}, nbody, chunked, cl, rest, seen, st2, server.stream.no_ans(), (x_h1.chunk_init(), H1End{Nil{}}), head, rev, m, p, hs, px, hb)

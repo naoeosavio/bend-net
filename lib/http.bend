@@ -185,6 +185,21 @@ def x_str_bytes.go(+s: String, acc: List<&2, U32>) -> List<&2, U32>:
 def x_str_bytes(+s: String) -> List<&2, U32>:
   x_str_bytes.go(s, Nil{})
 
+# This function prepends the reversed bytes of one String onto acc.
+# The walk is tail-recursive and uses one cell per character.
+def x_str_rev_push.go(+s: String, +acc: List<&2, U32>) -> List<&2, U32>:
+  match s:
+    case SNil{}:
+      acc
+    case SCon{h, t}:
+      match h:
+        case Chr{code}:
+          x_str_rev_push.go(t, code <> acc)
+
+# This function returns reverse(bytes(s)) ++ acc in one walk.
+def x_str_rev_push(+s: String, +acc: List<&2, U32>) -> List<&2, U32>:
+  x_str_rev_push.go(s, acc)
+
 # Chunk size for stack-safe bytes->String (below).
 # 1024 is measured, not taste: at 1M bytes it decodes faster than
 # 8192 (median 335ms vs 440ms over 5 runs) and it keeps a wide
@@ -509,17 +524,19 @@ def has_nul(s: String) -> Bool:
 def x_eq_ci.low(+c: U32) -> U32:
   Bool.pick(U32, Bool.and(U32.is_ge(c, 65), U32.is_le(c, 90)), (c + 32 : U32), c)
 
-def x_eq_ci.go(+a: String, +b: String, acc: Bool) -> Bool:
-  match a b:
-    case SNil{} SNil{}:
+def x_eq_ci.go(+a: String, +b: String, same: Bool, +acc: Bool) -> Bool:
+  match a b same:
+    case _ _ False{}:
+      False{}
+    case SNil{} SNil{} True{}:
       acc
-    case SCon{+h1, +t1} SCon{+h2, +t2}:
-      x_eq_ci.go(t1, t2, Bool.and(acc, U32.is_eq(x_eq_ci.low(Char.to_u32(h1)), x_eq_ci.low(Char.to_u32(h2)))))
-    case _ _:
+    case SCon{+h1, +t1} SCon{+h2, +t2} True{}:
+      x_eq_ci.go(t1, t2, U32.is_eq(x_eq_ci.low(Char.to_u32(h1)), x_eq_ci.low(Char.to_u32(h2))), acc)
+    case _ _ True{}:
       False{}
 
 def x_eq_ci(+a: String, +b: String) -> Bool:
-  x_eq_ci.go(a, b, True{})
+  x_eq_ci.go(a, b, True{}, True{})
 
 # Every char is an ASCII digit. Two callers: the A-record quad check
 # (dns.bend) and the Content-Length check (http1.bend). Not tail-recursive,

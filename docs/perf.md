@@ -109,3 +109,48 @@ caminho comum lê a linha de status com `status_of` e deixa o parse
 completo para a fase 4. O `loop.client` conta cada chunk uma vez. O estado
 0 do `chunk_step` re-despacha os 21 dígitos hex para o estado 7; a mesma
 gramática, menos 42 linhas.
+
+## O pente fino da task-103 (2026-12-22)
+
+Data: 2026-12-22. Box: AMD Ryzen 7 5800H, 8 núcleos, Linux. Compilador:
+`bend` 2.0.27. As medidas usam o mesmo programa de banco antes e depois.
+O banco de nove cenários é o da task-099. O tempo de parede e o RSS vêm
+de `/usr/bin/time -f '%e %M'`. Cada ponto é a mediana de três execuções
+intercaladas. A vazão usa `536 870 912` bits por corpo de 64 MiB.
+
+| Cenário | Base | Depois | Δ tempo |
+|---|---|---|---|
+| s1 download stream CL | 2,16 s / 6,4 MiB / 248,6 Mbit/s | 2,15 s / 6,4 MiB / 249,7 Mbit/s | -0,5% |
+| s2 download stream CL packed | 0,93 s / 6,4 MiB / 577,3 Mbit/s | 0,95 s / 6,3 MiB / 565,1 Mbit/s | +2,2% |
+| s3 upload stream CL | 2,63 s / 6,6 MiB / 204,1 Mbit/s | 2,62 s / 6,5 MiB / 204,9 Mbit/s | -0,4% |
+| s4 upload stream CL packed | 1,41 s / 6,5 MiB / 380,8 Mbit/s | 1,42 s / 6,5 MiB / 378,1 Mbit/s | +0,7% |
+| s5 download stream chunked | 2,38 s / 8,6 MiB / 225,6 Mbit/s | 2,37 s / 8,6 MiB / 226,5 Mbit/s | -0,4% |
+| s6 download fetch_bytes | 2,50 s / 1544,5 MiB / 214,7 Mbit/s | 2,30 s / 1544,6 MiB / 233,4 Mbit/s | -8,0% |
+| s7 upload server.on | 1,51 s / 392,6 MiB / 355,5 Mbit/s | 1,51 s / 392,5 MiB / 355,5 Mbit/s | 0,0% |
+| s8 upload buf_once CL | 1,70 s / 68,2 MiB / 315,8 Mbit/s | 1,55 s / 68,3 MiB / 346,4 Mbit/s | -8,8% |
+| s9 upload buf_once chunked | 2,18 s / 70,9 MiB / 246,3 Mbit/s | 1,84 s / 70,9 MiB / 291,8 Mbit/s | -15,6% |
+
+O `s6`, o `s8` e o `s9` melhoram o tempo. O RSS fica na mesma faixa.
+Os outros cenários ficam dentro do ruído. O `s9` vence porque a folha
+parcial deixa de copiar o bloco antes de entregar o buffer.
+
+Os microbancos usam a mesma fonte e o mesmo checksum nos dois lados:
+
+| Linha | Antes | Depois | Ganho | RSS |
+|---|---|---|---|---|
+| Achatar 16 MiB com `whole=True` | 274 ms / 489,8 Mbit/s | 185 ms / 725,5 Mbit/s | 1,48x | 401 MiB |
+| Render de 100k headers | 0,58 s / 273,1 Mbit/s | 0,27 s / 586,7 Mbit/s | 2,15x | 26,6 MiB |
+| `parse_hs`, 2000 heads | 42 ms / 131,8 Mbit/s | 19 ms / 291,4 Mbit/s | 2,21x | 4,1 MiB |
+| `eq_ci`, 200k compares | 5 ms | 4 ms | 1,2x | 4,1 MiB |
+
+O `whole` passa de `H1Got` para a folha. A folha inteira usa a lista
+direta; a folha parcial mantém o `x_take32` porque o buffer nativo anda
+a cauda depois de `len` bytes. O render usa `x_str_rev_push` e monta
+o head com um `x_cat.go` final. O parse usa `String.trim_start` e um
+teste de nome sem alocação. O `field_scan` para no primeiro dois-pontos.
+O `x_eq_ci` para no primeiro caractere diferente.
+
+O `test.bend` não importa `lib/`. A rodada antes deu 32,39 s e 2.013,7
+MiB. A rodada depois deu 29,62 s e 1.811,6 MiB. A diferença é ruído do
+host, porque o código medido é o mesmo. O `test.bend` fica como a base
+de forma e de padrões, não como prova do ganho.
