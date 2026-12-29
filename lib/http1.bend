@@ -1187,6 +1187,17 @@ def x_h1.resp_raw(r: Result<&1, &1, U32 & String, H1Resp>) -> Result<&1, &1, U32
     case Done{+resp}:
       Done{x_h1.resp_flat(resp)}
 
+def x_h1.resp_bytes(r: Result<&1, &1, U32 & String, H1Resp>) -> Result<&1, &1, U32 & String, HTTP.Bytes>:
+  match r:
+    case Fail{e}:
+      Fail{e}
+    case Done{+resp}:
+      match resp:
+        case H1Resp{status, headers, body}:
+          match body:
+            case HTTP.Body{rope, len}:
+              Done{HTTP.Bytes{HTTP.x_rope_cat.go(rope, Nil{}), len, True{}, False{}}}
+
 def x_h1.resp_text(r: Result<&1, &1, U32 & String, H1Resp>) -> Result<&1, &1, U32 & String, String>:
   match r:
     case Fail{e}:
@@ -2173,25 +2184,25 @@ def request_insecure(+host: String, +port: U32, +path: String, +method: String, 
   request.fit(host, port, path, method, hs, body, True{}, HTTP.client.on.valid.go(host, port, path))
 
 def request_bytes.go(+host: String, +port: U32, +path: String, +method: String, +hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>, +insecure: Bool) ->
-  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
-  do IO<Result<&1, &1, U32 & String, List<&2, U32>>>:
+  IO(Result<&1, &1, U32 & String, HTTP.Bytes>):
+  do IO<Result<&1, &1, U32 & String, HTTP.Bytes>>:
     r : Result<&1, &1, U32 & String, H1Resp> <- client.exch_once(host, port, H1Req{method, path, hs, HTTP.body_flat(body)}, insecure)
-    IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, x_h1.resp_raw(r))
+    IO.pure(Result<&1, &1, U32 & String, HTTP.Bytes>, x_h1.resp_bytes(r))
 
 def request_bytes.fit(+host: String, +port: U32, +path: String, +method: String, +hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>, +insecure: Bool, fit: Bool) ->
-  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+  IO(Result<&1, &1, U32 & String, HTTP.Bytes>):
   match fit:
     case True{}:
       request_bytes.go(host, port, path, method, hs, body, insecure)
     case False{}:
-      IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, Fail{(400, "bad request")})
+      IO.pure(Result<&1, &1, U32 & String, HTTP.Bytes>, Fail{(400, "bad request")})
 
 def request_bytes(+host: String, +port: U32, +path: String, +method: String, +hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) ->
-  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+  IO(Result<&1, &1, U32 & String, HTTP.Bytes>):
   request_bytes.fit(host, port, path, method, hs, body, False{}, HTTP.client.on.valid.go(host, port, path))
 
 def request_bytes_insecure(+host: String, +port: U32, +path: String, +method: String, +hs: List<&2, HTTP.Hdr>, +body: List<&2, U32>) ->
-  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+  IO(Result<&1, &1, U32 & String, HTTP.Bytes>):
   request_bytes.fit(host, port, path, method, hs, body, True{}, HTTP.client.on.valid.go(host, port, path))
 
 def fetch.url.go(secure: Bool, +host: String, port: U32, path: String, +insecure: Bool) ->
@@ -2207,16 +2218,16 @@ def fetch.url.go(secure: Bool, +host: String, port: U32, path: String, +insecure
         IO.pure(Result<&1, &1, U32 & String, String>, x_h1.resp_text(r))
 
 def fetch_bytes.url.go(secure: Bool, +host: String, port: U32, path: String, +insecure: Bool) ->
-  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+  IO(Result<&1, &1, U32 & String, HTTP.Bytes>):
   match secure:
     case True{}:
-      do IO<Result<&1, &1, U32 & String, List<&2, U32>>>:
+      do IO<Result<&1, &1, U32 & String, HTTP.Bytes>>:
         r : Result<&1, &1, U32 & String, H1Resp> <- client.exch_once(host, port, H1Req{"GET", path, Nil{}, HTTP.body_flat(Nil{})}, insecure)
-        IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, x_h1.resp_raw(r))
+        IO.pure(Result<&1, &1, U32 & String, HTTP.Bytes>, x_h1.resp_bytes(r))
     case False{}:
-      do IO<Result<&1, &1, U32 & String, List<&2, U32>>>:
+      do IO<Result<&1, &1, U32 & String, HTTP.Bytes>>:
         r : Result<&1, &1, U32 & String, H1Resp> <- client.once(host, port, H1Req{"GET", path, Nil{}, HTTP.body_flat(Nil{})})
-        IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, x_h1.resp_raw(r))
+        IO.pure(Result<&1, &1, U32 & String, HTTP.Bytes>, x_h1.resp_bytes(r))
 
 def fetch.url(u: Bool & String & U32 & String, +insecure: Bool) ->
   IO(Result<&1, &1, U32 & String, String>):
@@ -2224,7 +2235,7 @@ def fetch.url(u: Bool & String & U32 & String, +insecure: Bool) ->
   fetch.url.go(secure, host, port, path, insecure)
 
 def fetch_bytes.url(u: Bool & String & U32 & String, +insecure: Bool) ->
-  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+  IO(Result<&1, &1, U32 & String, HTTP.Bytes>):
   (secure, host, port, path) = u
   fetch_bytes.url.go(secure, host, port, path, insecure)
 
@@ -2237,10 +2248,10 @@ def fetch.r(parsed: Result<&1, &1, U32 & String, Bool & String & U32 & String>, 
       fetch.url(u, insecure)
 
 def fetch_bytes.r(parsed: Result<&1, &1, U32 & String, Bool & String & U32 & String>, +insecure: Bool) ->
-  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+  IO(Result<&1, &1, U32 & String, HTTP.Bytes>):
   match parsed:
     case Fail{e}:
-      IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, Fail{e})
+      IO.pure(Result<&1, &1, U32 & String, HTTP.Bytes>, Fail{e})
     case Done{u}:
       fetch_bytes.url(u, insecure)
 
@@ -2250,10 +2261,10 @@ def fetch(+url: String) -> IO(Result<&1, &1, U32 & String, String>):
 def fetch_insecure(+url: String) -> IO(Result<&1, &1, U32 & String, String>):
   fetch.r(HTTP.x_url.read(url), True{})
 
-def fetch_bytes(+url: String) -> IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+def fetch_bytes(+url: String) -> IO(Result<&1, &1, U32 & String, HTTP.Bytes>):
   fetch_bytes.r(HTTP.x_url.read(url), False{})
 
-def fetch_bytes_insecure(+url: String) -> IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+def fetch_bytes_insecure(+url: String) -> IO(Result<&1, &1, U32 & String, HTTP.Bytes>):
   fetch_bytes.r(HTTP.x_url.read(url), True{})
 
 def fetch_response.url.go(secure: Bool, +host: String, port: U32, path: String, +insecure: Bool) ->

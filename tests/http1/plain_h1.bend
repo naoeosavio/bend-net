@@ -31,12 +31,12 @@ def text_ok(r: Result<&1, &1, U32 & String, String>) -> U32:
     case Done{+body}:
       b2u(String.eq(body, "hello"))
 
-def bytes_ok(r: Result<&1, &1, U32 & String, List<&2, U32>>) -> U32:
+def bytes_ok(r: Result<&1, &1, U32 & String, HTTP.Bytes>) -> U32:
   match r:
     case Fail{e}:
       0
     case Done{+body}:
-      b2u(U32.is_eq(HTTP.x_eq(body, HTTP.x_str_bytes("hello")), 1))
+      b2u(U32.is_eq(HTTP.x_eq(HTTP.x_leaf_flat(body), HTTP.x_str_bytes("hello")), 1))
 
 def dial.asked(port: U32, r: Result<&1, &1, U32 & String, String>) ->
   IO(Result<&1, &1, U32 & String, Socket>):
@@ -60,7 +60,7 @@ def client_text(+port: U32) -> IO(U32):
 
 def client_bytes(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, List<&2, U32>> <-
+    r : Result<&1, &1, U32 & String, HTTP.Bytes> <-
       HTTP1.fetch_bytes_insecure("http://127.0.0.1:" ++ U32.show(port) ++ "/hello")
     IO.pure(U32, bytes_ok(r))
 
@@ -75,7 +75,7 @@ def client_post_bytes(port: U32) -> IO(U32):
   do IO<U32>:
     rr : Result<&1, &1, U32 & String, HTTP1.H1Resp> <-
       HTTP1.client.once("127.0.0.1", port, HTTP1.H1Req{"POST", "/hello", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hi"))})
-    IO.pure(U32, bytes_ok(HTTP1.x_h1.resp_raw(rr)))
+    IO.pure(U32, bytes_ok(HTTP1.x_h1.resp_bytes(rr)))
 
 law plain_side:
   for l: Listener

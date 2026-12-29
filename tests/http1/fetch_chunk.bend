@@ -50,12 +50,14 @@ def code_is(r: Result<&1, &1, U32 & String, String>, +code: U32) -> U32:
       0
 
 # 1 iff the byte body is exactly this long.
-def bytes_len_is(r: Result<&1, &1, U32 & String, List<&2, U32>>, +want: U32) -> U32:
+def bytes_len_is(r: Result<&1, &1, U32 & String, HTTP.Bytes>, +want: U32) -> U32:
   match r:
     case Fail{e}:
       0
     case Done{+bs}:
-      b2u(U32.is_eq(HTTP.x_len32(bs), want))
+      match bs:
+        case HTTP.Bytes{+buf, +len, whole, packed}:
+          b2u(U32.is_eq(len, want))
 
 # The canned server: one accept, one read of the request, one write, close.
 def srv_sent(sent: Socket & Result<&1, &1, U32 & String, Unit>, l: Listener) -> IO(U32):
@@ -147,7 +149,7 @@ def case_two_bytes(b: Listener & U32) -> IO(U32):
   (l, port) = b
   do IO<U32>:
     chan : Chan(U32) <- IO.fork(U32, srv_side(l, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nWiki\r\n5;ext=1\r\npedia\r\n0\r\n\r\n"))
-    r : Result<&1, &1, U32 & String, List<&2, U32>> <- HTTP1.fetch_bytes_insecure(url(port))
+    r : Result<&1, &1, U32 & String, HTTP.Bytes> <- HTTP1.fetch_bytes_insecure(url(port))
     x : U32 <- IO.join(U32, chan)
     IO.pure(U32, bytes_len_is(r, 9))
 
@@ -156,7 +158,7 @@ def case_big(b: Listener & U32) -> IO(U32):
   (l, port) = b
   do IO<U32>:
     chan : Chan(U32) <- IO.fork(U32, srv_side(l, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n" ++ big_body_text()))
-    r : Result<&1, &1, U32 & String, List<&2, U32>> <- HTTP1.fetch_bytes_insecure(url(port))
+    r : Result<&1, &1, U32 & String, HTTP.Bytes> <- HTTP1.fetch_bytes_insecure(url(port))
     x : U32 <- IO.join(U32, chan)
     IO.pure(U32, bytes_len_is(r, 49152))
 

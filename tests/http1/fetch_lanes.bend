@@ -92,12 +92,15 @@ def bytes_eq(a: List<&2, U32>, b: List<&2, U32>) -> U32:
     case _ _:
       0
 
-def bytes_is(r: Result<&1, &1, U32 & String, List<&2, U32>>, +want: List<&2, U32>) -> U32:
+def bytes_is(r: Result<&1, &1, U32 & String, HTTP.Bytes>, +want: List<&2, U32>) -> U32:
   match r:
     case Fail{e}:
       0
     case Done{+body}:
-      weigh(U32.is_eq(bytes_eq(body, want), 1), 1)
+      match body:
+        case HTTP.Bytes{+buf, +len, whole, packed}:
+          +flat = HTTP.x_leaf_flat(HTTP.Bytes{buf, len, whole, packed})
+          weigh(Bool.and(Bool.not(packed), U32.is_eq(bytes_eq(flat, want), 1)), 1)
 
 def code_is_go(e: U32 & String, +want: U32) -> U32:
   match e:
@@ -111,7 +114,7 @@ def text_code(r: Result<&1, &1, U32 & String, String>, +want: U32) -> U32:
     case Done{+body}:
       0
 
-def bytes_code(r: Result<&1, &1, U32 & String, List<&2, U32>>, +want: U32) -> U32:
+def bytes_code(r: Result<&1, &1, U32 & String, HTTP.Bytes>, +want: U32) -> U32:
   match r:
     case Fail{e}:
       code_is_go(e, want)
@@ -140,7 +143,7 @@ law lane_fetch_bytes_plain:
 
 def lane_fetch_bytes_plain(port):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, List<&2, U32>> <-
+    r : Result<&1, &1, U32 & String, HTTP.Bytes> <-
       HTTP1.fetch_bytes(plain_url("/hello", port))
     IO.pure(U32, bytes_is(r, hello_bytes()))
 
@@ -171,7 +174,7 @@ law lane_fetch_bytes_tls:
 
 def lane_fetch_bytes_tls(port):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, List<&2, U32>> <-
+    r : Result<&1, &1, U32 & String, HTTP.Bytes> <-
       HTTP1.fetch_bytes_insecure(tls_url("/hello", port))
     IO.pure(U32, bytes_is(r, hello_bytes()))
 
@@ -210,7 +213,7 @@ law lane_request_bytes:
 
 def lane_request_bytes(port):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, List<&2, U32>> <-
+    r : Result<&1, &1, U32 & String, HTTP.Bytes> <-
       HTTP1.request_bytes_insecure(HOST(), port, "/echo", "POST", Nil{}, hello_bytes())
     IO.pure(U32, bytes_is(r, hello_bytes()))
 
@@ -231,7 +234,7 @@ law lane_request_bytes_verify:
 
 def lane_request_bytes_verify(port):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, List<&2, U32>> <-
+    r : Result<&1, &1, U32 & String, HTTP.Bytes> <-
       HTTP1.request_bytes(HOST(), port, "/echo", "POST", Nil{}, hello_bytes())
     IO.pure(U32, bytes_code(r, 614))
 
@@ -319,7 +322,7 @@ law lane_bad_port:
 
 def lane_bad_port():
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, List<&2, U32>> <-
+    r : Result<&1, &1, U32 & String, HTTP.Bytes> <-
       HTTP1.request_bytes_insecure(HOST(), 0, "/echo", "GET", Nil{}, Nil{})
     IO.pure(U32, bytes_code(r, 400))
 

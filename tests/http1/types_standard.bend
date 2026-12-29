@@ -53,3 +53,6 @@ def c_stream_on() -> IO(Result<&1, &1, U32 & String, U32 & U32>):
 
 def c_open() -> IO(Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>>):
   HTTP1.client.open("127.0.0.1", 1, req())
+
+def c_fetch_bytes() -> IO(Result<&1, &1, U32 & String, HTTP.Bytes>):
+  HTTP1.fetch_bytes("http://127.0.0.1:1/")

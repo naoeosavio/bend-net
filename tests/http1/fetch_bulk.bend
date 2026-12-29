@@ -69,12 +69,12 @@ def bulk_score(+body: List<&2, U32>) -> U32:
   +sum_ok = b2u(U32.is_eq(body_sum(body, 0), pattern_sum(U32.to_nat(BULK_LEN()))))
   U32.add(U32.add(U32.mul(len_ok, 100), U32.mul(pre_ok, 10)), sum_ok)
 
-def bulk_check(r: Result<&1, &1, (U32 & String), List<&2, U32>>) -> IO(U32):
+def bulk_check(r: Result<&1, &1, (U32 & String), HTTP.Bytes>) -> IO(U32):
   match r:
     case Fail{e}:
       IO.pure(U32, 0)
     case Done{body}:
-      IO.pure(U32, bulk_score(body))
+      IO.pure(U32, bulk_score(HTTP.x_leaf_flat(body)))
 
 # Server: one fixed 96 KB body per request, whatever was asked.
 def bulk_service(req: HTTP1.H1Req) -> HTTP1.H1Resp:
@@ -107,7 +107,7 @@ def server_side(l: Listener) -> IO(String):
 def run(l: Listener, port: U32) -> IO(U32):
   do IO<U32>:
     chan : Chan(String) <- IO.fork(String, server_side(l))
-    r : Result<&1, &1, (U32 & String), List<&2, U32>> <- HTTP1.fetch_bytes_insecure("http://127.0.0.1:" ++ U32.show(port) ++ "/bulk")
+    r : Result<&1, &1, (U32 & String), HTTP.Bytes> <- HTTP1.fetch_bytes_insecure("http://127.0.0.1:" ++ U32.show(port) ++ "/bulk")
     +total : U32 <- bulk_check(r)
     w : Unit <- IO.print(U32.show(total))
     z : Unit <- IO.die(Unit, 0, "")
