@@ -41,9 +41,9 @@ def b2u(b: Bool) -> U32:
 
 # The handler: 200 with the request body echoed as text, so the raw client
 # can read the decoded body straight out of the response.
-def echo_body(req: HTTP.Request) -> HTTP1.H1Resp:
+def echo_body(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP1.H1Req{+method, +path, +headers, +body}:
       HTTP1.resp(200, Nil{}, HTTP.x_str_bytes("OK:" ++ HTTP.x_bytes_str(HTTP.body_bytes(body))))
 
 # The ~K of the upgrade lane: only a 101 would call it, and this handler

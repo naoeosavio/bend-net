@@ -63,10 +63,10 @@ def score(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>) -> U32:
       (ok_status * 100 + ok_len * 10 + ok_flat : U32)
 
 def post_hello(port: U32) -> IO(Result<&1, &1, U32 & String, HTTP1.H1Resp>):
-  HTTP1.client.once("127.0.0.1", port, HTTP.Request{"POST", "/up", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
+  HTTP1.client.once("127.0.0.1", port, HTTP1.H1Req{"POST", "/up", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
 
 def post_hello_insecure(port: U32) -> IO(Result<&1, &1, U32 & String, HTTP1.H1Resp>):
-  HTTP1.client.once_insecure("127.0.0.1", port, HTTP.Request{"POST", "/up", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
+  HTTP1.client.once_insecure("127.0.0.1", port, HTTP1.H1Req{"POST", "/up", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
 
 def main_go(b1: Listener & U32, b2: Listener & U32, b3: Listener & U32, b4: Listener & U32) -> IO(U32):
   (l1, p1) = b1

@@ -57,9 +57,9 @@ def answer(+body: List<&2, U32>, is_empty: Bool) -> HTTP1.H1Resp:
     case False{}:
       HTTP1.resp(200, Nil{}, body)
 
-def echo(req: HTTP.Request) -> HTTP1.H1Resp:
+def echo(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP1.H1Req{+method, +path, +headers, +body}:
       +bs = HTTP.body_bytes(body)
       answer(bs, List.is_empty(&2, U32, bs))
 
@@ -282,7 +282,7 @@ law lane_client_on_secure:
 def lane_client_on_secure(port):
   do IO<U32>:
     r : Result<&1, &1, U32 & String, List<&2, HTTP1.H1Resp>> <-
-      HTTP1.client.on_secure(HOST(), port, [HTTP.Request{"GET", "/hello", Nil{}, HTTP.body_flat(Nil{})}])
+      HTTP1.client.on_secure(HOST(), port, [HTTP1.H1Req{"GET", "/hello", Nil{}, HTTP.body_flat(Nil{})}])
     IO.pure(U32, list_code(r, 614))
 
 law lane_stream_once_secure:
@@ -292,7 +292,7 @@ law lane_stream_once_secure:
 def lane_stream_once_secure(port):
   do IO<U32>:
     r : Result<&1, &1, U32 & String, U32 & U32> <-
-      HTTP1.client.stream.once_secure(~h_continue, HOST(), port, "GET", "/hello", Nil{}, Nil{}, False{})
+      HTTP1.client.stream.once_secure(~h_continue, HOST(), port, HTTP1.H1Req{"GET", "/hello", Nil{}, HTTP.body_flat(Nil{})}, False{})
     IO.pure(U32, counts_code(r, 614))
 
 law lane_stream_on_secure:
@@ -302,7 +302,7 @@ law lane_stream_on_secure:
 def lane_stream_on_secure(port):
   do IO<U32>:
     r : Result<&1, &1, U32 & String, U32 & U32> <-
-      HTTP1.client.stream.on_secure(~h_continue, HOST(), port, [HTTP.Request{"GET", "/hello", Nil{}, HTTP.body_flat(Nil{})}], False{})
+      HTTP1.client.stream.on_secure(~h_continue, HOST(), port, [HTTP1.H1Req{"GET", "/hello", Nil{}, HTTP.body_flat(Nil{})}], False{})
     IO.pure(U32, counts_code(r, 614))
 
 law lane_bad_host:

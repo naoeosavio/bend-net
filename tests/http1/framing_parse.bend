@@ -58,7 +58,7 @@ def step(s: String) -> HTTP.ChunkSt & HTTP.UnitOut:
   HTTP1.x_h1.chunk_unit(HTTP1.x_h1.chunk_step(HTTP1.x_h1.chunk_init(), HTTP.x_str_bytes(s)))
 
 def req_rope() -> HTTP1.H1Req:
-  HTTP1.H1Req{"POST", "/rope", Nil{}, HTTP.x_rope_of([HTTP.x_str_bytes("lo"), HTTP.x_str_bytes("hel")])}
+  HTTP1.H1Req{"POST", "/rope", Nil{}, HTTP.body_rope(HTTP.x_rope_of([HTTP.x_str_bytes("lo"), HTTP.x_str_bytes("hel")]), 5)}
 
 def req_len_ok() -> U32:
   b2u(U32.is_eq(HTTP1.x_h1.req_len(req_rope()), 5))

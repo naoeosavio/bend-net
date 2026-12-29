@@ -115,14 +115,14 @@ def resp_is_500(resp: HTTP1.H1Resp) -> U32:
   match resp:
     case HTTP1.H1Resp{+status, +headers, +body}:
       b2u(Bool.and(U32.is_eq(status, 500),
-        Bool.and(hdrs_none(headers), List.is_empty(&2, U32, HTTP.x_rope_cat(body)))))
+        Bool.and(hdrs_none(headers), List.is_empty(&2, U32, HTTP.body_bytes(body)))))
 
 # resp_kept(resp): 1 iff a renderable response came through untouched.
 def resp_kept(resp: HTTP1.H1Resp) -> U32:
   match resp:
     case HTTP1.H1Resp{+status, +headers, +body}:
       b2u(Bool.and(U32.is_eq(status, 200),
-        U32.is_eq(HTTP.x_eq(HTTP.x_rope_cat(body), HTTP.x_str_bytes("keep")), 1)))
+        U32.is_eq(HTTP.x_eq(HTTP.body_bytes(body), HTTP.x_str_bytes("keep")), 1)))
 
 def v_resp_bad() -> U32:
   resp_is_500(HTTP1.server.safe_resp(
@@ -199,16 +199,16 @@ def route_go(+headers: List<&2, HTTP.Hdr>, is_bad: Bool) -> HTTP1.H1Resp:
       HTTP1.resp(200, Nil{},
         HTTP.x_str_bytes(seen_text(seen_go(headers, False{}))))
 
-def echo_service(req: HTTP.Request) -> HTTP1.H1Resp:
+def echo_service(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{method, path, headers, body}:
+    case HTTP1.H1Req{method, path, headers, body}:
       route_go(headers, String.eq(path, "/bad"))
 
 def body_ok(resp: HTTP1.H1Resp, +want: String) -> U32:
   match resp:
     case HTTP1.H1Resp{+status, +headers, +body}:
       b2u(Bool.and(U32.is_eq(status, 200),
-        U32.is_eq(HTTP.x_eq(HTTP.x_rope_cat(body), HTTP.x_str_bytes(want)), 1)))
+        U32.is_eq(HTTP.x_eq(HTTP.body_bytes(body), HTTP.x_str_bytes(want)), 1)))
 
 # ok_reply(r, want): 1 iff r is a 200 whose body is `want`.
 def ok_reply(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>, +want: String) ->
@@ -228,7 +228,7 @@ def reply_500.go(resp: HTTP1.H1Resp) -> U32:
     case HTTP1.H1Resp{+status, +headers, +body}:
       b2u(Bool.and(U32.is_eq(status, 500),
         Bool.and(Bool.not(seen_go(headers, False{})),
-          List.is_empty(&2, U32, HTTP.x_rope_cat(body)))))
+          List.is_empty(&2, U32, HTTP.body_bytes(body)))))
 
 def reply_500(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>) -> U32:
   match r:

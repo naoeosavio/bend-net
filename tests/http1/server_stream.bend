@@ -42,9 +42,9 @@ def b2u(b: Bool) -> U32:
       0
 
 # The buffered handler: echoes the folded body.
-def echo(req: HTTP.Request) -> HTTP1.H1Resp:
+def echo(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP1.H1Req{+method, +path, +headers, +body}:
       HTTP1.resp(200, Nil{}, HTTP.body_bytes(body))
 
 # The stream handler of case 4: the head continues empty, the data

@@ -159,7 +159,7 @@ def cl_case(port: U32) -> IO(U32):
   do IO<U32>:
     r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <-
       HTTP1.client.once("127.0.0.1", port,
-        HTTP.Request{"POST", "/buf", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
+        HTTP1.H1Req{"POST", "/buf", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
     w : Unit <- IO.sleep(30)
     live : U32 <- BUF.buf_live()
     cl_got(r, live)

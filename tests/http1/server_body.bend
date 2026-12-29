@@ -118,20 +118,20 @@ def handoff_h(req: HTTP.Request) -> HTTP1.H1Resp:
 def handoff_score() -> U32:
   +rope = HTTP.x_rope_of(
     [HTTP.x_str_bytes("lo"), HTTP.x_str_bytes("hel")])
-  +req : HTTP1.H1Req = HTTP1.H1Req{"POST", "/body", Nil{}, rope}
+  +req : HTTP1.H1Req = HTTP1.H1Req{"POST", "/body", Nil{}, HTTP.body_rope(rope, 5)}
   +resp = HTTP1.x_h1.req_http(~handoff_h, req)
   b2u(U32.is_eq(HTTP1.x_h1.resp_status(resp), 200))
 
 # Responde 200 sem chamar body_bytes.
-def ignore_h(req: HTTP.Request) -> HTTP1.H1Resp:
+def ignore_h(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{method, path, headers, body}:
+    case HTTP1.H1Req{method, path, headers, body}:
       HTTP1.resp(200, Nil{}, Nil{})
 
 # Lê os bytes do corpo e responde com eles.
-def read_h(req: HTTP.Request) -> HTTP1.H1Resp:
+def read_h(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{method, path, headers, body}:
+    case HTTP1.H1Req{method, path, headers, body}:
       HTTP1.resp(200, Nil{}, HTTP.body_bytes(body))
 
 # Tenta o próximo porto depois de uma falha de escuta.
@@ -160,7 +160,7 @@ def post(port: U32) ->
   IO(Result<&1, &1, U32 & String, HTTP1.H1Resp>):
   +bs = HTTP.x_str_bytes("hello")
   HTTP1.client.once("127.0.0.1", port,
-    HTTP.Request{"POST", "/body", Nil{}, HTTP.body_flat(bs)})
+    HTTP1.H1Req{"POST", "/body", Nil{}, HTTP.body_flat(bs)})
 
 # Pontua uma resposta que só precisa do status.
 def status_score(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>) -> U32:

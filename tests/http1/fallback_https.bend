@@ -52,9 +52,9 @@ def pure_h1_headers() -> U32:
   * b2u(Bool.not(String.contains(text, ":authority")))
   * b2u(Bool.not(String.contains(text, "keep-alive"))) : U32)
 
-def echo(req: HTTP.Request) -> HTTP1.H1Resp:
+def echo(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP1.H1Req{+method, +path, +headers, +body}:
       # path ":" body as bytes, so the client sees the same "/echo:hello" the
       # old String-shaped h1_echo produced. `++` is String concat here and
       # HTTP.x_cat REVERSES a list (it un-reverses the reversed-accumulator

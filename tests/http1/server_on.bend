@@ -52,9 +52,9 @@ def hit_101_rest(r: Result<&1, &1, U32 & String, String>, +want: String) -> U32 
         b2u(String.contains(raw, want)))
 
 # Case 1 handler: answers 200, never upgrades.
-def echo_h(req: HTTP.Request) -> HTTP1.H1Resp:
+def echo_h(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP1.H1Req{+method, +path, +headers, +body}:
       HTTP1.resp(200, Nil{}, Nil{})
 
 # Case 2 handler: the data chunks push onto the app's accumulator, the
@@ -72,9 +72,9 @@ def sh_echo(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
           HTTP1.H1Continue{HTTP1.x_h1.stream_rev_push(packed, buf, len, rev)}
 
 # Cases 3 and 4 handler: answers the upgrade 101.
-def up_h(req: HTTP.Request) -> HTTP1.H1Resp:
+def up_h(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP1.H1Req{+method, +path, +headers, +body}:
       HTTP1.resp(101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{})
 
 # The ~K of case 3: echoes the rest through the lent socket, then

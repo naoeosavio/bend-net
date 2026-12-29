@@ -17,9 +17,9 @@ def b2u(b: Bool) -> U32:
 def body() -> String:
   "hello rope"
 
-def echo(req: HTTP.Request) -> HTTP1.H1Resp:
+def echo(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{method, path, headers, body}:
+    case HTTP1.H1Req{method, path, headers, body}:
       HTTP1.resp(200, Nil{}, HTTP.x_str_bytes("hello rope"))
 
 def listen_retry(port: U32, r: Result<&1, &1, (U32 & String), Listener>, rest: IO(Listener & U32)) -> IO(Listener & U32):

@@ -90,9 +90,9 @@ def b2u(b: Bool) -> U32:
       0
 
 # The buffered fold server: echoes the folded request body, keep-alive.
-def echo(req: HTTP.Request) -> HTTP1.H1Resp:
+def echo(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP1.H1Req{+method, +path, +headers, +body}:
       HTTP1.resp(200, Nil{}, HTTP.body_bytes(body))
 
 # 3000 headers of "x-pad: aaaa": a ~39 KB block, past the old render
@@ -108,9 +108,9 @@ def big_hs() -> List<&2, HTTP.Hdr>:
   pad_hdrs(3000n, Nil{})
 
 # The big-header answer handler.
-def big_h(req: HTTP.Request) -> HTTP1.H1Resp:
+def big_h(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP1.H1Req{+method, +path, +headers, +body}:
       HTTP1.resp(200, big_hs(), HTTP.body_bytes(body))
 
 # The stream handler that never stops the read.
@@ -130,10 +130,10 @@ def h_cancel(ev: HTTP1.H1CliEv) -> HTTP1.H1CliOut:
       HTTP1.H1CliCancel{}
 
 # Request builders.
-def req(+body: String) -> HTTP.Request:
-  HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes(body))}
+def req(+body: String) -> HTTP1.H1Req:
+  HTTP1.H1Req{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes(body))}
 
-def reqs2(+a: String, +b: String) -> List<&2, HTTP.Request>:
+def reqs2(+a: String, +b: String) -> List<&2, HTTP1.H1Req>:
   [req(a), req(b)]
 
 # Canned answers.
@@ -209,7 +209,7 @@ def score_fold(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>, +want: String) -> 
       match resp:
         case HTTP1.H1Resp{+status, +headers, +body}:
           b2u(Bool.and(U32.is_eq(status, 200),
-            U32.is_eq(HTTP.x_eq(HTTP.x_rope_cat(body), HTTP.x_str_bytes(want)), 1)))
+            U32.is_eq(HTTP.x_eq(HTTP.body_bytes(body), HTTP.x_str_bytes(want)), 1)))
 
 # Case 20: a 500 whose body is empty folds to the answer.
 def score_500(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>) -> U32:
@@ -220,7 +220,7 @@ def score_500(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>) -> U32:
       match resp:
         case HTTP1.H1Resp{+status, +headers, +body}:
           b2u(Bool.and(U32.is_eq(status, 500),
-            List.is_empty(&2, U32, HTTP.x_rope_cat(body))))
+            List.is_empty(&2, U32, HTTP.body_bytes(body))))
 
 def score_counts(r: Result<&1, &1, U32 & String, U32 & U32>, +want_t: U32, +want_c: U32) -> U32:
   match r:
@@ -271,9 +271,9 @@ def score_on2(r: Result<&1, &1, U32 & String, List<&2, HTTP1.H1Resp>>, +w1: Stri
       match rs:
         case HTTP1.H1Resp{+s1, +h1, +b1} <> HTTP1.H1Resp{+s2, +h2, +b2} <> Nil{}:
           b2u(Bool.and(U32.is_eq(s1, 200),
-            Bool.and(U32.is_eq(HTTP.x_eq(HTTP.x_rope_cat(b1), HTTP.x_str_bytes(w1)), 1),
+            Bool.and(U32.is_eq(HTTP.x_eq(HTTP.body_bytes(b1), HTTP.x_str_bytes(w1)), 1),
               Bool.and(U32.is_eq(s2, 200),
-                U32.is_eq(HTTP.x_eq(HTTP.x_rope_cat(b2), HTTP.x_str_bytes(w2)), 1)))))
+                U32.is_eq(HTTP.x_eq(HTTP.body_bytes(b2), HTTP.x_str_bytes(w2)), 1)))))
         case _:
           0
 
@@ -433,12 +433,12 @@ def cli_on_fold(port: U32) -> IO(U32):
 
 def cli_stream_counts(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_all, "127.0.0.1", port, "POST", "/echo", Nil{}, HTTP.x_str_bytes("hello"), False{})
+    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_all, "127.0.0.1", port, HTTP1.H1Req{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))}, False{})
     IO.pure(U32, score_counts(r, 5, 1))
 
 def cli_stream_chunked(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_all, "127.0.0.1", port, "POST", "/echo", Nil{}, Nil{}, False{})
+    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_all, "127.0.0.1", port, HTTP1.H1Req{"POST", "/echo", Nil{}, HTTP.body_flat(Nil{})}, False{})
     IO.pure(U32, score_counts(r, 9, 2))
 
 def cli_stream_on(port: U32) -> IO(U32):
@@ -448,7 +448,7 @@ def cli_stream_on(port: U32) -> IO(U32):
 
 def cli_stream_cancel(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_cancel, "127.0.0.1", port, "POST", "/echo", Nil{}, HTTP.x_str_bytes("hello"), False{})
+    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_cancel, "127.0.0.1", port, HTTP1.H1Req{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))}, False{})
     IO.pure(U32, score_cancel(r))
 
 def cli_fold_eof(port: U32) -> IO(U32):
@@ -463,7 +463,7 @@ def cli_fold_bad(port: U32) -> IO(U32):
 
 def cli_stream_trail(port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_all, "127.0.0.1", port, "GET", "/up", Nil{}, Nil{}, False{})
+    r : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_all, "127.0.0.1", port, HTTP1.H1Req{"GET", "/up", Nil{}, HTTP.body_flat(Nil{})}, False{})
     IO.pure(U32, score_stream_bad(r))
 
 def cli_on_seed(port: U32) -> IO(U32):
@@ -533,8 +533,8 @@ def cli_once_big_resp(port: U32) -> IO(U32):
 
 # The big-header request: the client's own render must survive the
 # ~39 KB head it sends.
-def req_big() -> HTTP.Request:
-  HTTP.Request{"POST", "/echo", big_hs(), HTTP.body_flat(HTTP.x_str_bytes("hello"))}
+def req_big() -> HTTP1.H1Req:
+  HTTP1.H1Req{"POST", "/echo", big_hs(), HTTP.body_flat(HTTP.x_str_bytes("hello"))}
 
 def cli_req_big(port: U32) -> IO(U32):
   do IO<U32>:
@@ -549,7 +549,7 @@ def score_200_len(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>, +want: U32) -> 
     case Done{+resp}:
       match resp:
         case HTTP1.H1Resp{+status, +headers, +body}:
-          b2u(Bool.and(U32.is_eq(status, 200), U32.is_eq(HTTP.x_len32(HTTP.x_rope_cat(body)), want)))
+          b2u(Bool.and(U32.is_eq(status, 200), U32.is_eq(HTTP.body_len(body), want)))
 
 # The 64 KB single chunk through the fold.
 def cli_fold_big_chunk(port: U32) -> IO(U32):

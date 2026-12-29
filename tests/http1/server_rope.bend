@@ -24,11 +24,11 @@ def KEY() -> String:
 def echo_rope(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
     case HTTP1.H1Req{method, path, headers, body}:
-      HTTP1.resp(200, Nil{}, HTTP.x_rope_cat(body))
+      HTTP1.resp(200, Nil{}, HTTP.body_bytes(body))
 
-def echo_req(req: HTTP.Request) -> HTTP1.H1Resp:
+def echo_req(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{method, path, headers, body}:
+    case HTTP1.H1Req{method, path, headers, body}:
       HTTP1.resp(200, Nil{}, HTTP.body_bytes(body))
 
 def listen_retry(port: U32, r: Result<&1, &1, (U32 & String), Listener>, rest: IO(Listener & U32)) -> IO(Listener & U32):
@@ -67,10 +67,10 @@ def collect_side(l: Listener) -> IO(Unit):
     return Unit{}
 
 def post_hello(port: U32) -> IO(Result<&1, &1, U32 & String, HTTP1.H1Resp>):
-  HTTP1.client.once("127.0.0.1", port, HTTP.Request{"POST", "/rope", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
+  HTTP1.client.once("127.0.0.1", port, HTTP1.H1Req{"POST", "/rope", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
 
 def post_hello_insecure(port: U32) -> IO(Result<&1, &1, U32 & String, HTTP1.H1Resp>):
-  HTTP1.client.once_insecure("127.0.0.1", port, HTTP.Request{"POST", "/rope", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
+  HTTP1.client.once_insecure("127.0.0.1", port, HTTP1.H1Req{"POST", "/rope", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
 
 def main_go(b1: Listener & U32, b2: Listener & U32, b3: Listener & U32, b4: Listener & U32) -> IO(U32):
   (l1, p1) = b1

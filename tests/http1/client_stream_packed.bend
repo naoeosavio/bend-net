@@ -15,9 +15,9 @@ def b2u(b: Bool) -> U32:
     case False{}:
       0
 
-def echo(req: HTTP.Request) -> HTTP1.H1Resp:
+def echo(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{method, path, headers, body}:
+    case HTTP1.H1Req{method, path, headers, body}:
       HTTP1.resp(200, Nil{}, HTTP.x_str_bytes("hello rope"))
 
 def h_count(ev: HTTP1.H1CliEv) -> HTTP1.H1CliOut:
@@ -83,8 +83,8 @@ def main_go(b: Listener & U32) -> IO(U32):
   (l, +port) = b
   do IO<U32>:
     chan : Chan(Unit) <- IO.fork(Unit, HTTP1.server.on(~echo, l))
-    r1 : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_count, "127.0.0.1", port, "GET", "/rope", Nil{}, Nil{}, True{})
-    r2 : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_unpack, "127.0.0.1", port, "GET", "/rope", Nil{}, Nil{}, True{})
+    r1 : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_count, "127.0.0.1", port, HTTP1.H1Req{"GET", "/rope", Nil{}, HTTP.body_flat(Nil{})}, True{})
+    r2 : Result<&1, &1, U32 & String, U32 & U32> <- HTTP1.client.stream.once(~h_unpack, "127.0.0.1", port, HTTP1.H1Req{"GET", "/rope", Nil{}, HTTP.body_flat(Nil{})}, True{})
     +total : U32 = (score_count(r1) + b2u(U32.is_eq(total_of(r2), 10)) : U32)
     w : Unit <- IO.print(U32.show(total))
     z : Unit <- IO.die(Unit, 0, "")

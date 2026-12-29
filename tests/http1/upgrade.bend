@@ -29,9 +29,9 @@ def b2u(b: Bool) -> U32:
 def up_hs() -> List<&2, HTTP.Hdr>:
   [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ=="}, HTTP.Hdr{"Sec-WebSocket-Version", "13"}]
 
-def up_h(req: HTTP.Request) -> HTTP1.H1Resp:
+def up_h(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP1.H1Req{+method, +path, +headers, +body}:
       HTTP1.resp(101, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="}], Nil{})
 
 def up_k_done(sent: Socket & Result<&1, &1, U32 & String, Unit>) -> IO(Unit):
@@ -127,7 +127,7 @@ def cli_up(r: Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>
 
 def cli_round(+port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open_insecure("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
+    r : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open_insecure("127.0.0.1", port, HTTP1.H1Req{"GET", "/chat", up_hs(), HTTP.body_flat(Nil{})})
     cli_up(r)
 
 def up_side(l: Listener) -> IO(U32):
@@ -141,9 +141,9 @@ def run_up(b: Listener & U32) -> IO(U32):
     c : Chan(U32) <- IO.fork(U32, up_side(l))
     cli_round(port)
 
-def ok_h(req: HTTP.Request) -> HTTP1.H1Resp:
+def ok_h(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{+method, +path, +headers, +body}:
+    case HTTP1.H1Req{+method, +path, +headers, +body}:
       HTTP1.resp(200, Nil{}, Nil{})
 
 # Unreached on the deny lane (anything else answers, never ~K): shut it.
@@ -166,7 +166,7 @@ def cli_deny(r: Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U3
 
 def cli_round_deny(+port: U32) -> IO(U32):
   do IO<U32>:
-    r : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open_insecure("127.0.0.1", port, "GET", "/chat", up_hs(), Nil{})
+    r : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open_insecure("127.0.0.1", port, HTTP1.H1Req{"GET", "/chat", up_hs(), HTTP.body_flat(Nil{})})
     cli_deny(r)
 
 def deny_side(l: Listener) -> IO(U32):

@@ -37,9 +37,9 @@ def b2u(b: Bool) -> U32:
     case False{}:
       0
 
-def echo(req: HTTP.Request) -> HTTP1.H1Resp:
+def echo(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{method, path, headers, body}:
+    case HTTP1.H1Req{method, path, headers, body}:
       HTTP1.resp(200, Nil{}, HTTP.body_bytes(body))
 
 # The head filler of the oversized case: one long header field, no blank
@@ -213,12 +213,12 @@ def req_big_cl() -> String:
 def req_big_chunk() -> String:
   "POST /a HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n100000001\r\nA\r\n0\r\n\r\n"
 
-def body_service(req: HTTP.Request) -> HTTP1.H1Resp:
+def body_service(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   HTTP1.resp(200, Nil{}, HTTP.x_str_bytes("abc"))
 
-def upgrade_service(req: HTTP.Request) -> HTTP1.H1Resp:
+def upgrade_service(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   HTTP1.H1Resp{101, [HTTP.Hdr{"upgrade", "websocket"},
-    HTTP.Hdr{"connection", "upgrade"}], Nil{}}
+    HTTP.Hdr{"connection", "upgrade"}], HTTP.body_flat(Nil{})}
 
 def body_side(l: Listener) -> IO(Unit):
   HTTP1.server.on(~body_service, l)
@@ -310,8 +310,8 @@ def run_batch.go(b: Listener & U32) -> IO(U32):
     rs : Result<&1, &1, U32 & String, List<&2, HTTP1.H1Resp>> <-
       HTTP1.client.on.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close,
         conn, "localhost", pp,
-        [HTTP.Request{"GET", "/a", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("abc"))},
-         HTTP.Request{"GET", "/b", Nil{}, HTTP.body_flat(Nil{})}])
+        [HTTP1.H1Req{"GET", "/a", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("abc"))},
+         HTTP1.H1Req{"GET", "/b", Nil{}, HTTP.body_flat(Nil{})}])
     IO.pure(U32, b2u(U32.is_eq(resp_ok(rs), 2)))
 
 def run_batch(+port: U32) -> IO(U32):

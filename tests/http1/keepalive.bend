@@ -190,16 +190,16 @@ def vectors() -> U32:
 # scenario-G fold handler below speaks the module types instead: the two
 # type systems are distinct since the split, and a handler bound for one
 # lane does not typecheck against the other.
-def echo(req: HTTP.Request) -> HTTP1.H1Resp:
+def echo(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{method, path, headers, body}:
+    case HTTP1.H1Req{method, path, headers, body}:
       HTTP1.resp(200, Nil{}, HTTP.body_bytes(body))
 
 # The module's fold handler (scenario G): the same echo over the module's
 # core types.
-def echo_fold(req: HTTP.Request) -> HTTP1.H1Resp:
+def echo_fold(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{method, path, headers, body}:
+    case HTTP1.H1Req{method, path, headers, body}:
       HTTP1.resp(200, Nil{}, HTTP.body_bytes(body))
 
 # Scores a response of the module's core type (the ladders that read
@@ -213,7 +213,7 @@ def score_echo(+want: String, r: Result<&1, &1, U32 & String, HTTP1.H1Resp>) ->
       match resp:
         case HTTP1.H1Resp{+status, +headers, +body}:
           b2u(Bool.and(U32.is_eq(status, 200),
-            U32.is_eq(HTTP.x_eq(HTTP.x_rope_cat(body), HTTP.x_str_bytes(want)), 1)))
+            U32.is_eq(HTTP.x_eq(HTTP.body_bytes(body), HTTP.x_str_bytes(want)), 1)))
 
 # Scores a response of the facade's split type (the ladders that read
 # through the facade's client entries).
@@ -226,7 +226,7 @@ def score_echo_x(+want: String, r: Result<&1, &1, U32 & String, HTTP1.H1Resp>) -
       match resp:
         case HTTP1.H1Resp{+status, +headers, +body}:
           b2u(Bool.and(U32.is_eq(status, 200),
-            U32.is_eq(HTTP.x_eq(HTTP.x_rope_cat(body), HTTP.x_str_bytes(want)), 1)))
+            U32.is_eq(HTTP.x_eq(HTTP.body_bytes(body), HTTP.x_str_bytes(want)), 1)))
 
 def req_bytes(+port: U32, +body: String) ->
   Result<&1, &1, U32 & String, List<&2, U32>>:
@@ -310,7 +310,7 @@ def once_client(+port: U32) -> IO(U32):
   do IO<U32>:
     r : Result<&1, &1, U32 & String, HTTP1.H1Resp> <-
       HTTP1.client.once_insecure("127.0.0.1", port,
-        HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
+        HTTP1.H1Req{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
     IO.pure(U32, score_echo("hello", r))
 
 def once_side(l: Listener) -> IO(U32):
@@ -478,7 +478,7 @@ def resp_body_is(+want: String, resp: HTTP1.H1Resp) -> U32:
   match resp:
     case HTTP1.H1Resp{+status, +headers, +body}:
       b2u(Bool.and(U32.is_eq(status, 200),
-        U32.is_eq(HTTP.x_eq(HTTP.x_rope_cat(body), HTTP.x_str_bytes(want)), 1)))
+        U32.is_eq(HTTP.x_eq(HTTP.body_bytes(body), HTTP.x_str_bytes(want)), 1)))
 
 def batch_score_go(wants: List<String>, rs: List<&2, HTTP1.H1Resp>, +sum: U32) ->
   U32:
@@ -504,10 +504,10 @@ def batch_score(wants: List<String>, r: Result<&1, &1, U32 & String, List<&2, HT
     case Done{+rs}:
       batch_score_go(wants, rs, 0)
 
-def batch_reqs() -> List<&2, HTTP.Request>:
-  [HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-0"))},
-   HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-1"))},
-   HTTP.Request{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-2"))}]
+def batch_reqs() -> List<&2, HTTP1.H1Req>:
+  [HTTP1.H1Req{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-0"))},
+   HTTP1.H1Req{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-1"))},
+   HTTP1.H1Req{"POST", "/echo", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello-2"))}]
 
 def api_batch(+port: U32) -> IO(U32):
   do IO<U32>:

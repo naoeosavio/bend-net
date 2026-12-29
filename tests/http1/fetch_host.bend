@@ -6,7 +6,7 @@
 # host (the http1 Host line carries host:port). Port 0 still dies in
 # validation (400) before any dial.
 # Ported from the lib/http.bend text lane (task-036 phase 7). The handler
-# speaks the facade types: the facade entries want HTTP.Request.
+# speaks the facade types: the facade entries want HTTP1.H1Req.
 import Base
 import ../../lib/tcp.bend as TCP
 import ../../lib/http1.bend as HTTP1
@@ -61,12 +61,12 @@ def host_of(hs, dflt):
       Bool.pick(String, HTTP1.x_h1.eq_ci(name, "host"), value, host_of(t, dflt))
 
 law host_body:
-  for req: HTTP.Request
+  for req: HTTP1.H1Req
   HTTP1.H1Resp
 
 def host_body(req):
   match req:
-    case HTTP.Request{method, path, headers, body}:
+    case HTTP1.H1Req{method, path, headers, body}:
       HTTP1.resp(200, Nil{}, HTTP.x_utf8_encode(host_of(headers, "")))
 
 law listen_retry:

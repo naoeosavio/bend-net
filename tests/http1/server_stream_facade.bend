@@ -87,7 +87,7 @@ def score_echo(r):
     case Done{resp}:
       match resp:
         case HTTP1.H1Resp{status, headers, body}:
-          b2u(Bool.and(U32.is_eq(status, 200), U32.is_eq(HTTP.x_eq(HTTP.x_rope_cat(body), HTTP.x_str_bytes("hi")), 1)))
+          b2u(Bool.and(U32.is_eq(status, 200), U32.is_eq(HTTP.x_eq(HTTP.body_bytes(body), HTTP.x_str_bytes("hi")), 1)))
 
 law score_early:
   for r: Result<&1, &1, (U32 & String), HTTP1.H1Resp>
@@ -119,9 +119,9 @@ law client:
 
 def client(port):
   do IO<U32>:
-    r1 : Result<&1, &1, (U32 & String), HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"POST", "/up", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hi"))})
-    r2 : Result<&1, &1, (U32 & String), HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"POST", "/up", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
-    r3 : Result<&1, &1, (U32 & String), HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, HTTP.Request{"POST", "/up", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("cancel"))})
+    r1 : Result<&1, &1, (U32 & String), HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, HTTP1.H1Req{"POST", "/up", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hi"))})
+    r2 : Result<&1, &1, (U32 & String), HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, HTTP1.H1Req{"POST", "/up", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("hello"))})
+    r3 : Result<&1, &1, (U32 & String), HTTP1.H1Resp> <- HTTP1.client.once("127.0.0.1", port, HTTP1.H1Req{"POST", "/up", Nil{}, HTTP.body_flat(HTTP.x_str_bytes("cancel"))})
     +total : U32 = (score_echo(r1) * 100 + score_early(r2) * 10 + score_cancel(r3) : U32)
     IO.pure(U32, total)
 
