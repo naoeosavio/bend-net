@@ -2021,33 +2021,33 @@ def wsm_session_open(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & St
 def wsm_srv_h.go(+m: String, vr: Result<&1, &1, U32 & String, String>) -> HTTP1.H1Resp:
   match vr:
     case Fail{e}:
-      HTTP1.H1Resp{400, Nil{}, Nil{}}
+      HTTP1.H1Resp{400, Nil{}, HTTP.body_flat(Nil{})}
     case Done{+key}:
-      HTTP1.H1Resp{101, wsm_accept_hdrs(wsm_accept_of(key)), Nil{}}
+      HTTP1.H1Resp{101, wsm_accept_hdrs(wsm_accept_of(key)), HTTP.body_flat(Nil{})}
 
-def wsm_srv_h(req: HTTP.Request) -> HTTP1.H1Resp:
+def wsm_srv_h(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{+method, path, headers, body}:
+    case HTTP1.H1Req{+method, path, headers, body}:
       wsm_srv_h.go(method, wsm_validate(method, headers))
 
 def wsm_srv_h_sub.pick(+key: String, picked: Maybe<&2, String>) -> HTTP1.H1Resp:
   match picked:
     case None{}:
-      HTTP1.H1Resp{101, wsm_accept_hdrs(wsm_accept_of(key)), Nil{}}
+      HTTP1.H1Resp{101, wsm_accept_hdrs(wsm_accept_of(key)), HTTP.body_flat(Nil{})}
     case Some{+p}:
-      HTTP1.H1Resp{101, wsm_accept_hdrs_sub(wsm_accept_of(key), p), Nil{}}
+      HTTP1.H1Resp{101, wsm_accept_hdrs_sub(wsm_accept_of(key), p), HTTP.body_flat(Nil{})}
 
 def wsm_srv_h_sub.go(+m: String, vr: Result<&1, &1, U32 & String, String & Maybe<&2, String>>) -> HTTP1.H1Resp:
   match vr:
     case Fail{e}:
-      HTTP1.H1Resp{400, Nil{}, Nil{}}
+      HTTP1.H1Resp{400, Nil{}, HTTP.body_flat(Nil{})}
     case Done{pr}:
       (key, picked) = pr
       wsm_srv_h_sub.pick(key, picked)
 
-def wsm_srv_h_sub(req: HTTP.Request, +wanted: List<&2, String>) -> HTTP1.H1Resp:
+def wsm_srv_h_sub(req: HTTP1.H1Req, +wanted: List<&2, String>) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{+method, path, headers, body}:
+    case HTTP1.H1Req{+method, path, headers, body}:
       wsm_srv_h_sub.go(method, wsm_validate_sub(method, headers, wanted))
 
 # One-shot echo frame policy for serve_once: read one frame (rest-seeded,
@@ -2236,7 +2236,7 @@ def wsm_client_tls_sock(~H: WSEv -> IO(WSOut), sock: Socket, +host: String, port
   match rr:
     case HTTP.Request{method, path, headers, body}:
       do IO<Unit>:
-        out : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open.exch(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, sock, host, port, method, path, headers, HTTP.body_bytes(body))
+        out : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open.exch(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, sock, host, port, HTTP1.H1Req{method, path, headers, body})
         rw : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- wsm_rewrap(~TLS.tls_close, out)
         wsm_client_validated(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~H, rw, key)
 
@@ -2265,7 +2265,7 @@ def wsm_client_tls_sock_sub(~H: WSEv -> IO(WSOut), sock: Socket, +host: String, 
   match rr:
     case HTTP.Request{method, path, headers, body}:
       do IO<Unit>:
-        out : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open.exch(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, sock, host, port, method, path, headers, HTTP.body_bytes(body))
+        out : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open.exch(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, sock, host, port, HTTP1.H1Req{method, path, headers, body})
         rw : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- wsm_rewrap(~TLS.tls_close, out)
         wsm_client_validated_sub(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~H, rw, key, offered)
 
@@ -2294,7 +2294,7 @@ def wsm_client_plain_sock(~H: WSEv -> IO(WSOut), sock: Socket, +host: String, po
   match req:
     case HTTP.Request{method, path, headers, body}:
       do IO<Unit>:
-        out : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open.exch(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, sock, host, port, method, path, headers, HTTP.body_bytes(body))
+        out : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open.exch(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, sock, host, port, HTTP1.H1Req{method, path, headers, body})
         rw : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- wsm_rewrap(~Socket.close, out)
         wsm_client_validated(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, ~H, rw, key)
 
@@ -2317,7 +2317,7 @@ def wsm_client_plain_sock_sub(~H: WSEv -> IO(WSOut), sock: Socket, +host: String
   match req:
     case HTTP.Request{method, path, headers, body}:
       do IO<Unit>:
-        out : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open.exch(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, sock, host, port, method, path, headers, HTTP.body_bytes(body))
+        out : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open.exch(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, sock, host, port, HTTP1.H1Req{method, path, headers, body})
         rw : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- wsm_rewrap(~Socket.close, out)
         wsm_client_validated_sub(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, ~H, rw, key, offered)
 
@@ -2496,7 +2496,7 @@ def wsm_client_echo_tls_sock(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, 
   match rr:
     case HTTP.Request{method, path, headers, body}:
       do IO<Result<&1, &1, U32 & String, String>>:
-        out : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open.exch(~recv, ~send, ~close, sock, host, port, method, path, headers, HTTP.body_bytes(body))
+        out : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open.exch(~recv, ~send, ~close, sock, host, port, HTTP1.H1Req{method, path, headers, body})
         rw : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- wsm_rewrap(~close, out)
         wsm_client_echo_opened(~recv, ~send, ~close, rw, key, framed, want)
 
@@ -2537,7 +2537,7 @@ def wsm_client_echo_plain_sock(sock: Socket, +host: String, port: U32, rr: HTTP.
   match rr:
     case HTTP.Request{method, path, headers, body}:
       do IO<Result<&1, &1, U32 & String, String>>:
-        out : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open.exch(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, sock, host, port, method, path, headers, HTTP.body_bytes(body))
+        out : Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>> <- HTTP1.client.open.exch(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, sock, host, port, HTTP1.H1Req{method, path, headers, body})
         rw : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- wsm_rewrap(~Socket.close, out)
         wsm_client_echo_opened(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, rw, key, framed, want)
 

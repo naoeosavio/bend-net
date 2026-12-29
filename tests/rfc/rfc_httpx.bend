@@ -236,7 +236,7 @@ def parse_t() -> U32:
   (render_fails(400)
     + tok_done.go(HTTP1.x_h1.req_tok(["GET", "/", "HTTP/1.1"]))
     + head_fails.go(HTTP1.x_h1.req_head(HTTP1.x_h1.req_tok(
-      ["GET", "/a", "HTTP/2.0"])), 400)
+      ["GET", "/a", "HTTP/2.0"])), 505)
     + head_method.go(HTTP1.x_h1.req_head(HTTP1.x_h1.req_tok(
       ["POST", "/", "HTTP/1.1"])), "POST")
     + head_11.go(HTTP1.x_h1.req_head(HTTP1.x_h1.req_tok(

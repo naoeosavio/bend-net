@@ -125,9 +125,9 @@ def h_after_known(+method: String, +path: String, +body: List<&2, U32>, known: B
     case False{}:
       HTTP1.resp(501, Nil{}, Nil{})
 
-def h(req: HTTP.Request) -> HTTP1.H1Resp:
+def h(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{+method, +path, +headers, +body_b}:
+    case HTTP1.H1Req{+method, +path, +headers, +body_b}:
       +body = HTTP.body_bytes(body_b)
       h_after_known(method, path, body, is_known(method))
 

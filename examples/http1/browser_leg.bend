@@ -46,9 +46,9 @@ def route_go(is_echo: Bool, is_chunk: Bool, is_close: Bool, +body: List<&2, U32>
     case _ _ _:
       HTTP1.resp(404, cors(), Nil{})
 
-def h1_h(req: HTTP.Request) -> HTTP1.H1Resp:
+def h1_h(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{method, +path, headers, body_b}:
+    case HTTP1.H1Req{method, +path, headers, body_b}:
       +body = HTTP.body_bytes(body_b)
       route_go(is_echo(path), is_chunk(path), is_close(path), body)
 

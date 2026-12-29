@@ -52,9 +52,9 @@ def site_ans.root(+path: String, is_root: Bool) -> HTTP1.H1Resp:
 def site_ans(+path: String) -> HTTP1.H1Resp:
   site_ans.root(path, String.eq(path, "/"))
 
-def site_handler(req: HTTP.Request) -> HTTP1.H1Resp:
+def site_handler(req: HTTP1.H1Req) -> HTTP1.H1Resp:
   match req:
-    case HTTP.Request{method, +path, headers, body_b}:
+    case HTTP1.H1Req{method, +path, headers, body_b}:
       +body = HTTP.body_bytes(body_b)
       site_ans(path)
 

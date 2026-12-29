@@ -8,9 +8,9 @@ import ../../lib/tcp.bend as TCP
 import ../../lib/http1.bend as HTTP1
 import ../../lib/http.bend as HTTP
 
-def echo(request: HTTP.Request) -> HTTP1.H1Resp:
+def echo(request: HTTP1.H1Req) -> HTTP1.H1Resp:
   match request:
-    case HTTP.Request{method, path, headers, body_b}:
+    case HTTP1.H1Req{method, path, headers, body_b}:
       +body = HTTP.body_bytes(body_b)
       HTTP1.resp(200, Nil{}, body)
 
