@@ -1577,18 +1577,30 @@ def client.acc.push(is_acc: Bool, packed: Bool, whole: Bool, +buf: List<&2, U32>
     case False{}:
       rev
 
+def client.resp_out.body(hres: Result<&1, &1, U32 & String, HTTP.Head>, +rev: List<&2, HTTP.Bytes>, +total: U32) -> H1Resp:
+  match hres:
+    case Fail{e}:
+      H1Resp{0, Nil{}, HTTP.body_flat(Nil{})}
+    case Done{+hd}:
+      match hd:
+        case HTTP.Head{status, headers}:
+          H1Resp{status, headers, HTTP.body_rope(rev, total)}
+
+def client.resp_out.head(hres: Result<&1, &1, U32 & String, HTTP.Head>) -> H1Resp:
+  match hres:
+    case Fail{e}:
+      H1Resp{0, Nil{}, HTTP.body_flat(Nil{})}
+    case Done{+hd}:
+      match hd:
+        case HTTP.Head{status, headers}:
+          H1Resp{status, headers, HTTP.body_flat(Nil{})}
+
 def client.resp_out(is_acc: Bool, hres: Result<&1, &1, U32 & String, HTTP.Head>, +rev: List<&2, HTTP.Bytes>, +total: U32) -> H1Resp:
   match is_acc:
     case True{}:
-      match hres:
-        case Done{+hd}:
-          match hd:
-            case HTTP.Head{status, headers}:
-              H1Resp{status, headers, HTTP.body_rope(rev, total)}
-        case Fail{e}:
-          H1Resp{0, Nil{}, HTTP.body_flat(Nil{})}
+      client.resp_out.body(hres, rev, total)
     case False{}:
-      H1Resp{0, Nil{}, HTTP.body_flat(Nil{})}
+      client.resp_out.head(hres)
 
 def client.counts_out(got: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +total: U32, +chunks: U32, +rest: List<&2, U32>, +resp: H1Resp) -> Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>>:
   (s, _r) = got
@@ -1944,6 +1956,11 @@ def client.connect_secure(+host: String, +port: U32) -> IO(Result<&1, &1, U32 & 
 def client.connect_insecure(+host: String, +port: U32) -> IO(Result<&1, &1, U32 & String, Socket>):
   TLS.tls_connect_noalpn_insecure(host, port)
 
+# The dial of a caller-owned connection: the caller gave the socket and
+# the transport, so the loop cannot open a new one after Connection: close.
+def client.no_dial(_host: String, _port: U32) -> IO(Result<&1, &1, U32 & String, Socket>):
+  IO.pure(Result<&1, &1, U32 & String, Socket>, Fail{(400, "connection closed")})
+
 def client.open.rewrap(~close: Socket -> IO(Unit), out: Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>) ->
   IO(Result<&1, &1, U32 & String, Socket & H1Resp & List<&2, U32>>):
   (s, r) = out
@@ -2048,7 +2065,39 @@ def client.once_insecure(+host: String, +port: U32, req: H1Req) -> IO(Result<&1,
     conn : Result<&1, &1, U32 & String, Socket> <- client.connect_insecure(host, port)
     client.oncep.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, conn, host, port, req)
 
-def client.stream.onp.go(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), ~H: H1CliEv -> H1CliOut, rest: List<&2, H1Req>, +host: String, +port: U32, +tot: U32, +chks: U32, got: Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>>, +px: H1Px) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
+# Sends the next stream request on a fresh connection after a close.
+def client.stream.onp.step.dialed(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), ~H: H1CliEv -> H1CliOut, conn: Result<&1, &1, U32 & String, Socket>, s2: Socket, rendered: Result<&1, &1, U32 & String, List<&2, U32>>, +method: String, +px: H1Px) ->
+  IO(Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>>):
+  match conn:
+    case Fail{e}:
+      IO.pure(Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>>, (s2, Fail{e}))
+    case Done{sock}:
+      do IO<Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>>>:
+        u : Unit <- close(s2)
+        out : Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>> <-
+          client.stream.exch(~recv, ~send, ~recvp, ~H, sock, rendered, method, Nil{}, px)
+        IO.pure(Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>>, out)
+
+# Sends the next stream request. It reconnects when the last response asked
+# for a close; otherwise it reuses the current socket with its leftover bytes.
+def client.stream.onp.step(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), ~H: H1CliEv -> H1CliOut,
+  ~dial: String -> U32 -> IO(Result<&1, &1, U32 & String, Socket>),
+  +host: String, +port: U32, +method: String, +path: String, +hs: List<&2, HTTP.Hdr>,
+  +body: HTTP.Body, s2: Socket, left2: List<&2, U32>, +px: H1Px, is_close: Bool) ->
+  IO(Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>>):
+  match is_close:
+    case True{}:
+      do IO<Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>>>:
+        conn : Result<&1, &1, U32 & String, Socket> <- dial(host, port)
+        client.stream.onp.step.dialed(~recv, ~send, ~close, ~recvp, ~H, conn, s2,
+          x_h1.render_req_len(method, path, host, port, hs, HTTP.body_bytes(body), HTTP.body_len(body)),
+          method, px)
+    case False{}:
+      client.stream.exch(~recv, ~send, ~recvp, ~H, s2,
+        x_h1.render_req_len(method, path, host, port, hs, HTTP.body_bytes(body), HTTP.body_len(body)),
+        method, left2, px)
+
+def client.stream.onp.go(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), ~H: H1CliEv -> H1CliOut, ~dial: String -> U32 -> IO(Result<&1, &1, U32 & String, Socket>), rest: List<&2, H1Req>, +host: String, +port: U32, +tot: U32, +chks: U32, got: Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>>, +px: H1Px) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
   match rest:
     case Nil{}:
       (s, r) = got
@@ -2068,10 +2117,11 @@ def client.stream.onp.go(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 
           match ans:
             case ((t2, c2), resp, left):
               do IO<Result<&1, &1, U32 & String, U32 & U32>>:
-                out : Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>> <- client.stream.exch(~recv, ~send, ~recvp, ~H, s2, x_h1.render_req_len(method, path, host, port, hs, HTTP.body_bytes(body), HTTP.body_len(body)), method, left, px)
-                client.stream.onp.go(~recv, ~send, ~close, ~recvp, ~H, t, host, port, (tot + t2 : U32), (chks + c2 : U32), out, px)
+                out : Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>> <-
+                  client.stream.onp.step(~recv, ~send, ~close, ~recvp, ~H, ~dial, host, port, method, path, hs, body, s2, left, px, x_h1.conn_has(x_h1.resp_headers(resp), "close"))
+                client.stream.onp.go(~recv, ~send, ~close, ~recvp, ~H, ~dial, t, host, port, (tot + t2 : U32), (chks + c2 : U32), out, px)
 
-def client.stream.onp.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), ~H: H1CliEv -> H1CliOut, conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, reqs: List<&2, H1Req>, +px: H1Px) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
+def client.stream.onp.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), ~H: H1CliEv -> H1CliOut, ~dial: String -> U32 -> IO(Result<&1, &1, U32 & String, Socket>), conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, reqs: List<&2, H1Req>, +px: H1Px) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
   match conn:
     case Fail{e}:
       IO.pure(Result<&1, &1, U32 & String, U32 & U32>, Fail{e})
@@ -2082,27 +2132,59 @@ def client.stream.onp.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U3
         case H1Req{+method, +path, +hs, +body} <> t:
           do IO<Result<&1, &1, U32 & String, U32 & U32>>:
             out : Socket & Result<&1, &1, U32 & String, (U32 & U32) & H1Resp & List<&2, U32>> <- client.stream.exch(~recv, ~send, ~recvp, ~H, sock, x_h1.render_req_len(method, path, host, port, hs, HTTP.body_bytes(body), HTTP.body_len(body)), method, Nil{}, px)
-            client.stream.onp.go(~recv, ~send, ~close, ~recvp, ~H, t, host, port, 0, 0, out, px)
+            client.stream.onp.go(~recv, ~send, ~close, ~recvp, ~H, ~dial, t, host, port, 0, 0, out, px)
 
 def client.stream.on.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: H1CliEv -> H1CliOut, conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, reqs: List<&2, H1Req>) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
-  client.stream.onp.conn(~recv, ~send, ~close, ~(s => m => x_h1.pack_recv(~recv, s, m)), ~H, conn, host, port, reqs, H1Px{False{}, 0, Nil{}, 0})
+  client.stream.onp.conn(~recv, ~send, ~close, ~(s => m => x_h1.pack_recv(~recv, s, m)), ~H, ~client.no_dial, conn, host, port, reqs, H1Px{False{}, 0, Nil{}, 0})
 
 def client.stream.on(~H: H1CliEv -> H1CliOut, +host: String, +port: U32, reqs: List<&2, H1Req>, packed: Bool) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
   do IO<Result<&1, &1, U32 & String, U32 & U32>>:
     conn : Result<&1, &1, U32 & String, Socket> <- client.connect(host, port)
-    client.stream.onp.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~TCP.recv_packedn, ~H, conn, host, port, reqs, x_h1.px_init(packed))
+    client.stream.onp.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~TCP.recv_packedn, ~H, ~(h => p => client.connect(h, p)), conn, host, port, reqs, x_h1.px_init(packed))
 
 def client.stream.on_secure(~H: H1CliEv -> H1CliOut, +host: String, +port: U32, reqs: List<&2, H1Req>, packed: Bool) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
   do IO<Result<&1, &1, U32 & String, U32 & U32>>:
     conn : Result<&1, &1, U32 & String, Socket> <- client.connect_secure(host, port)
-    client.stream.onp.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, ~H, conn, host, port, reqs, x_h1.px_init(packed))
+    client.stream.onp.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, ~H, ~(h => p => client.connect_secure(h, p)), conn, host, port, reqs, x_h1.px_init(packed))
 
 def client.stream.on_insecure(~H: H1CliEv -> H1CliOut, +host: String, +port: U32, reqs: List<&2, H1Req>, packed: Bool) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
   do IO<Result<&1, &1, U32 & String, U32 & U32>>:
     conn : Result<&1, &1, U32 & String, Socket> <- client.connect_insecure(host, port)
-    client.stream.onp.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, ~H, conn, host, port, reqs, x_h1.px_init(packed))
+    client.stream.onp.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, ~H, ~(h => p => client.connect_insecure(h, p)), conn, host, port, reqs, x_h1.px_init(packed))
 
-def client.onp.go(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), rest: List<&2, H1Req>, +host: String, +port: U32, acc: List<&2, H1Resp>, got: Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>) -> IO(Result<&1, &1, U32 & String, List<&2, H1Resp>>):
+# Sends the next buffered request on a fresh connection after a close.
+def client.onp.step.dialed(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), conn: Result<&1, &1, U32 & String, Socket>, s2: Socket, +host: String, +port: U32, +method: String, +path: String, +hs: List<&2, HTTP.Hdr>, +body: HTTP.Body) ->
+  IO(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>):
+  match conn:
+    case Fail{e}:
+      IO.pure(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>, (s2, Fail{e}))
+    case Done{sock}:
+      do IO<Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>>:
+        u : Unit <- close(s2)
+        out : Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>> <-
+          client.exchp(~recv, ~send, ~close, ~recvp, sock,
+            x_h1.render_req_len(method, path, host, port, hs, HTTP.body_bytes(body), HTTP.body_len(body)),
+            method, Nil{})
+        IO.pure(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>, out)
+
+# Sends the next buffered request. It reconnects when the last response asked
+# for a close; otherwise it reuses the current socket with its leftover bytes.
+def client.onp.step(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>),
+  ~dial: String -> U32 -> IO(Result<&1, &1, U32 & String, Socket>),
+  +host: String, +port: U32, +method: String, +path: String, +hs: List<&2, HTTP.Hdr>,
+  +body: HTTP.Body, s2: Socket, left2: List<&2, U32>, is_close: Bool) ->
+  IO(Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>):
+  match is_close:
+    case True{}:
+      do IO<Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>>:
+        conn : Result<&1, &1, U32 & String, Socket> <- dial(host, port)
+        client.onp.step.dialed(~recv, ~send, ~close, ~recvp, conn, s2, host, port, method, path, hs, body)
+    case False{}:
+      client.exchp(~recv, ~send, ~close, ~recvp, s2,
+        x_h1.render_req_len(method, path, host, port, hs, HTTP.body_bytes(body), HTTP.body_len(body)),
+        method, left2)
+
+def client.onp.go(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), ~dial: String -> U32 -> IO(Result<&1, &1, U32 & String, Socket>), rest: List<&2, H1Req>, +host: String, +port: U32, acc: List<&2, H1Resp>, got: Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>>) -> IO(Result<&1, &1, U32 & String, List<&2, H1Resp>>):
   match rest:
     case Nil{}:
       (s, r) = got
@@ -2118,12 +2200,13 @@ def client.onp.go(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & Strin
         case Fail{e}:
           client.on.close(~close, s2, Fail{e})
         case Done{pr2}:
-          (resp2, left2) = pr2
+          (+resp2, left2) = pr2
           do IO<Result<&1, &1, U32 & String, List<&2, H1Resp>>>:
-            out : Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>> <- client.exchp(~recv, ~send, ~close, ~recvp, s2, x_h1.render_req_len(method, path, host, port, hs, HTTP.body_bytes(body), HTTP.body_len(body)), method, left2)
-            client.onp.go(~recv, ~send, ~close, ~recvp, t, host, port, resp2 <> acc, out)
+            out : Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>> <-
+              client.onp.step(~recv, ~send, ~close, ~recvp, ~dial, host, port, method, path, hs, body, s2, left2, x_h1.conn_has(x_h1.resp_headers(resp2), "close"))
+            client.onp.go(~recv, ~send, ~close, ~recvp, ~dial, t, host, port, resp2 <> acc, out)
 
-def client.onp.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, reqs: List<&2, H1Req>) -> IO(Result<&1, &1, U32 & String, List<&2, H1Resp>>):
+def client.onp.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~recvp: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>), ~dial: String -> U32 -> IO(Result<&1, &1, U32 & String, Socket>), conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, reqs: List<&2, H1Req>) -> IO(Result<&1, &1, U32 & String, List<&2, H1Resp>>):
   match conn:
     case Fail{e}:
       IO.pure(Result<&1, &1, U32 & String, List<&2, H1Resp>>, Fail{e})
@@ -2134,25 +2217,25 @@ def client.onp.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & Str
         case H1Req{+method, +path, +hs, +body} <> t:
           do IO<Result<&1, &1, U32 & String, List<&2, H1Resp>>>:
             out : Socket & Result<&1, &1, U32 & String, H1Resp & List<&2, U32>> <- client.exchp(~recv, ~send, ~close, ~recvp, sock, x_h1.render_req_len(method, path, host, port, hs, HTTP.body_bytes(body), HTTP.body_len(body)), method, Nil{})
-            client.onp.go(~recv, ~send, ~close, ~recvp, t, host, port, Nil{}, out)
+            client.onp.go(~recv, ~send, ~close, ~recvp, ~dial, t, host, port, Nil{}, out)
 
 def client.on.conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, reqs: List<&2, H1Req>) -> IO(Result<&1, &1, U32 & String, List<&2, H1Resp>>):
-  client.onp.conn(~recv, ~send, ~close, ~(s => m => x_h1.pack_recv(~recv, s, m)), conn, host, port, reqs)
+  client.onp.conn(~recv, ~send, ~close, ~(s => m => x_h1.pack_recv(~recv, s, m)), ~client.no_dial, conn, host, port, reqs)
 
 def client.on(+host: String, +port: U32, reqs: List<&2, H1Req>) -> IO(Result<&1, &1, U32 & String, List<&2, H1Resp>>):
   do IO<Result<&1, &1, U32 & String, List<&2, H1Resp>>>:
     conn : Result<&1, &1, U32 & String, Socket> <- client.connect(host, port)
-    client.onp.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~TCP.recv_packedn, conn, host, port, reqs)
+    client.onp.conn(~TCP.recv_bytes, ~TCP.send_bytes, ~Socket.close, ~TCP.recv_packedn, ~(h => p => client.connect(h, p)), conn, host, port, reqs)
 
 def client.on_secure(+host: String, +port: U32, reqs: List<&2, H1Req>) -> IO(Result<&1, &1, U32 & String, List<&2, H1Resp>>):
   do IO<Result<&1, &1, U32 & String, List<&2, H1Resp>>>:
     conn : Result<&1, &1, U32 & String, Socket> <- client.connect_secure(host, port)
-    client.onp.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, conn, host, port, reqs)
+    client.onp.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, ~(h => p => client.connect_secure(h, p)), conn, host, port, reqs)
 
 def client.on_insecure(+host: String, +port: U32, reqs: List<&2, H1Req>) -> IO(Result<&1, &1, U32 & String, List<&2, H1Resp>>):
   do IO<Result<&1, &1, U32 & String, List<&2, H1Resp>>>:
     conn : Result<&1, &1, U32 & String, Socket> <- client.connect_insecure(host, port)
-    client.onp.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, conn, host, port, reqs)
+    client.onp.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~TLS.tls_recv_packedn, ~(h => p => client.connect_insecure(h, p)), conn, host, port, reqs)
 
 def client.exch_once(+host: String, +port: U32, req: H1Req, +insecure: Bool) -> IO(Result<&1, &1, U32 & String, H1Resp>):
   match insecure:
