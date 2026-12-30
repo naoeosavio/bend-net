@@ -26,9 +26,9 @@ law h_all:
 
 def h_all(ev):
   match ev:
-    case HTTP1.H1CliHead{head}:
+    case HTTP1.H1CliHead{slot, head}:
       HTTP1.H1CliContinue{}
-    case HTTP1.H1CliData{+buf, len, +fin}:
+    case HTTP1.H1CliData{slot, +buf, len, +fin}:
       HTTP1.H1CliContinue{}
 
 law h_cancel:
@@ -37,9 +37,9 @@ law h_cancel:
 
 def h_cancel(ev):
   match ev:
-    case HTTP1.H1CliHead{head}:
+    case HTTP1.H1CliHead{slot, head}:
       HTTP1.H1CliCancel{}
-    case HTTP1.H1CliData{+buf, len, +fin}:
+    case HTTP1.H1CliData{slot, +buf, len, +fin}:
       HTTP1.H1CliCancel{}
 
 law score_stream:

@@ -22,9 +22,9 @@ def echo(req: HTTP1.H1Req) -> HTTP1.H1Resp:
 
 def h_count(ev: HTTP1.H1CliEv) -> HTTP1.H1CliOut:
   match ev:
-    case HTTP1.H1CliHead{head}:
+    case HTTP1.H1CliHead{slot, head}:
       HTTP1.H1CliContinue{}
-    case HTTP1.H1CliData{buf, len, fin}:
+    case HTTP1.H1CliData{slot, buf, len, fin}:
       HTTP1.H1CliContinue{}
 
 def h_pick(ok: Bool) -> HTTP1.H1CliOut:
@@ -39,9 +39,9 @@ def h_unpack_ok(+len: U32, +buf: List<&2, U32>) -> Bool:
 
 def h_unpack(ev: HTTP1.H1CliEv) -> HTTP1.H1CliOut:
   match ev:
-    case HTTP1.H1CliHead{head}:
+    case HTTP1.H1CliHead{slot, head}:
       HTTP1.H1CliContinue{}
-    case HTTP1.H1CliData{buf, len, fin}:
+    case HTTP1.H1CliData{slot, buf, len, fin}:
       h_pick(h_unpack_ok(len, buf))
 
 def listen_retry(port: U32, r: Result<&1, &1, (U32 & String), Listener>, rest: IO(Listener & U32)) -> IO(Listener & U32):

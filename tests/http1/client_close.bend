@@ -91,9 +91,9 @@ def srv_side(l: Listener) -> IO(Unit):
 # The stream handler that never stops the read.
 def h_all(ev: HTTP1.H1CliEv) -> HTTP1.H1CliOut:
   match ev:
-    case HTTP1.H1CliHead{head}:
+    case HTTP1.H1CliHead{slot, head}:
       HTTP1.H1CliContinue{}
-    case HTTP1.H1CliData{+buf, len, +fin}:
+    case HTTP1.H1CliData{slot, +buf, len, +fin}:
       HTTP1.H1CliContinue{}
 
 def score_resp(r: Result<&1, &1, U32 & String, HTTP1.H1Resp>) -> U32:

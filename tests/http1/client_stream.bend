@@ -116,17 +116,17 @@ def big_h(req: HTTP1.H1Req) -> HTTP1.H1Resp:
 # The stream handler that never stops the read.
 def h_all(ev: HTTP1.H1CliEv) -> HTTP1.H1CliOut:
   match ev:
-    case HTTP1.H1CliHead{head}:
+    case HTTP1.H1CliHead{slot, head}:
       HTTP1.H1CliContinue{}
-    case HTTP1.H1CliData{+buf, len, +fin}:
+    case HTTP1.H1CliData{slot, +buf, len, +fin}:
       HTTP1.H1CliContinue{}
 
 # The stream handler that cancels at the head event.
 def h_cancel(ev: HTTP1.H1CliEv) -> HTTP1.H1CliOut:
   match ev:
-    case HTTP1.H1CliHead{head}:
+    case HTTP1.H1CliHead{slot, head}:
       HTTP1.H1CliCancel{}
-    case HTTP1.H1CliData{+buf, len, +fin}:
+    case HTTP1.H1CliData{slot, +buf, len, +fin}:
       HTTP1.H1CliCancel{}
 
 # Request builders.

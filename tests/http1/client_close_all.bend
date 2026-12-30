@@ -101,9 +101,9 @@ def reqs(n: Nat) -> List<&2, HTTP1.H1Req>:
 
 def h_all(ev: HTTP1.H1CliEv) -> HTTP1.H1CliOut:
   match ev:
-    case HTTP1.H1CliHead{head}:
+    case HTTP1.H1CliHead{slot, head}:
       HTTP1.H1CliContinue{}
-    case HTTP1.H1CliData{+buf, len, +fin}:
+    case HTTP1.H1CliData{slot, +buf, len, +fin}:
       HTTP1.H1CliContinue{}
 
 def resp_ok(resp: HTTP1.H1Resp) -> Bool:

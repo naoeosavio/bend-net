@@ -22,9 +22,9 @@ def srv_ev(ev: HTTP1.H1SrvEv) -> HTTP1.H1SrvOut:
 
 def cli_ev(ev: HTTP1.H1CliEv) -> HTTP1.H1CliOut:
   match ev:
-    case HTTP1.H1CliHead{head}:
+    case HTTP1.H1CliHead{slot, head}:
       HTTP1.H1CliContinue{}
-    case HTTP1.H1CliData{+buf, len, +fin}:
+    case HTTP1.H1CliData{slot, +buf, len, +fin}:
       HTTP1.H1CliContinue{}
 
 def s_once(l: Listener) -> IO(Unit):

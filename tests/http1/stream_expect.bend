@@ -38,9 +38,9 @@ def head_ok(+hd: HTTP.Head) -> Bool:
 
 def h(ev: HTTP1.H1CliEv) -> HTTP1.H1CliOut:
   match ev:
-    case HTTP1.H1CliHead{head}:
+    case HTTP1.H1CliHead{slot, head}:
       h_status(head_ok(head))
-    case HTTP1.H1CliData{+buf, len, +fin}:
+    case HTTP1.H1CliData{slot, +buf, len, +fin}:
       HTTP1.H1CliContinue{}
 
 def score(r: Result<&1, &1, (U32 & String), (U32 & U32)>) -> U32:
