@@ -23,7 +23,11 @@ def x_cat(+bs: List<&2, U32>) -> List<&2, U32>:
   x_cat.go(bs, Nil{})
 
 # This function reverses the list and counts it in one pass.
-def x_cat_len.go(+bs: List<&2, U32>, acc: List<&2, U32>, +n: U32) -> List<&2, U32> & U32:
+def x_cat_len.go(
+  +bs: List<&2, U32>,
+  acc: List<&2, U32>,
+  +n: U32
+) -> List<&2, U32> & U32:
   match bs:
     case Nil{}:
       (acc, n)
@@ -64,7 +68,11 @@ def x_len(bs: List<&2, U32>) -> Nat:
 # payload of 65535 bytes and a Content-Length body of any size.
 # List.take is the std counterpart, but it dies past about 32768
 # cells (16384 answers in 7 ms), so the local take stays.
-def x_take32.go(+bs: List<&2, U32>, +n: Nat, acc: List<&2, U32>) -> List<&2, U32>:
+def x_take32.go(
+  +bs: List<&2, U32>,
+  +n: Nat,
+  acc: List<&2, U32>
+) -> List<&2, U32>:
   match bs:
     case Nil{}:
       x_cat(acc)
@@ -231,7 +239,12 @@ def x_chunk_str.go(+rev: List<&2, U32>, acc: String) -> String:
 # Data, so every decrement boxes, while Nat matches 1n+p without
 # allocating. Same shape as x_take32.go (Nat inside, one conversion
 # per chunk at flush time, not per element).
-def x_str_chunks.go(+bs: List<&2, U32>, +n: Nat, acc: List<&2, String>, +ch: List<&2, U32>) -> List<&2, String>:
+def x_str_chunks.go(
+  +bs: List<&2, U32>,
+  +n: Nat,
+  acc: List<&2, String>,
+  +ch: List<&2, U32>
+) -> List<&2, String>:
   match bs:
     case Nil{}:
       x_chunk_str.go(ch, SNil{}) <> acc
@@ -284,7 +297,12 @@ def x_utf8_encode.big(code: U32, is2: Bool, is3: Bool) -> List<&2, U32>:
     case False{} False{}:
       x_utf8_encode.go4(code)
 
-def x_utf8_encode.small(code: U32, is1: Bool, is2: Bool, is3: Bool) -> List<&2, U32>:
+def x_utf8_encode.small(
+  code: U32,
+  is1: Bool,
+  is2: Bool,
+  is3: Bool
+) -> List<&2, U32>:
   match is1:
     case True{}:
       [code]
@@ -303,7 +321,11 @@ def x_utf8_encode.one(c: Char) -> List<&2, U32>:
 # Same tail discipline as length_th in test.bend: the input spine is
 # dropped as it is consumed and the single acc carries the answer.
 # Multibyte chars keep the bounded rev_push path (2-4 byte frags).
-def x_utf8_encode.push(+code: U32, acc: List<&2, U32>, is_ascii: Bool) -> List<&2, U32>:
+def x_utf8_encode.push(
+  +code: U32,
+  acc: List<&2, U32>,
+  is_ascii: Bool
+) -> List<&2, U32>:
   match is_ascii:
     case True{}:
       code <> acc
@@ -417,8 +439,13 @@ def x_utf8_fffd(is_ok: Bool, acc: List<&2, U32>) -> List<&2, U32>:
 # checked with the rules x_utf8_ok uses: a non-continuation byte, or a
 # code point out of range, aborts the sequence and the pair answers one
 # U+FFFD. That is what the invalid-lead arm (need 9) already did.
-def x_utf8_decode.go(+bs: List<&2, U32>, +need: U32, +min: U32, +code: U32,
-  acc: List<&2, U32>) -> List<&2, U32>:
+def x_utf8_decode.go(
+  +bs: List<&2, U32>,
+  +need: U32,
+  +min: U32,
+  +code: U32,
+  acc: List<&2, U32>
+) -> List<&2, U32>:
   match bs:
     case Nil{}:
       match need:
@@ -701,7 +728,11 @@ type Bytes is Data:
 # forward. The count rides along in U32, so no second walk measures
 # the chunk. The result is the reversed words, the exact byte count
 # and the 0..3 tail bytes, if any.
-def x_pack32.go(+bs: List<&2, U32>, +acc: List<&2, U32>, +n: U32) -> List<&2, U32> & U32 & List<&2, U32>:
+def x_pack32.go(
+  +bs: List<&2, U32>,
+  +acc: List<&2, U32>,
+  +n: U32
+) -> List<&2, U32> & U32 & List<&2, U32>:
   match bs:
     case Nil{}:
       (acc, n, Nil{})
@@ -750,7 +781,11 @@ def x_unpack32.last(r: U32, +w: U32, +acc: List<&2, U32>) -> List<&2, U32>:
     case _:
       (U32.and(U32.shrn(w, 8n), 255) <> U32.and(U32.shrn(w, 16n), 255) <> U32.and(U32.shrn(w, 24n), 255) <> acc)
 
-def x_unpack32.go(+ws: List<&2, U32>, +r: U32, +acc: List<&2, U32>) -> List<&2, U32>:
+def x_unpack32.go(
+  +ws: List<&2, U32>,
+  +r: U32,
+  +acc: List<&2, U32>
+) -> List<&2, U32>:
   match ws:
     case Nil{}:
       x_cat(acc)
@@ -761,7 +796,11 @@ def x_unpack32.go(+ws: List<&2, U32>, +r: U32, +acc: List<&2, U32>) -> List<&2, 
 
 # The words a packed view of `len` bytes uses: the whole buffer, or the
 # first ceil(len/4) words when the view cuts the buffer.
-def x_unpack32.words(+len: U32, whole: Bool, +buf: List<&2, U32>) -> List<&2, U32>:
+def x_unpack32.words(
+  +len: U32,
+  whole: Bool,
+  +buf: List<&2, U32>
+) -> List<&2, U32>:
   match whole:
     case True{}:
       buf
@@ -773,7 +812,11 @@ def x_unpack32.words(+len: U32, whole: Bool, +buf: List<&2, U32>) -> List<&2, U3
 def x_unpack32(+n: U32, +ws: List<&2, U32>) -> List<&2, U32>:
   x_unpack32.go(ws, U32.mod(n, 4), Nil{})
 
-def x_unpack32.onto.go(+ws: List<&2, U32>, +r: U32, +acc: List<&2, U32>) -> List<&2, U32>:
+def x_unpack32.onto.go(
+  +ws: List<&2, U32>,
+  +r: U32,
+  +acc: List<&2, U32>
+) -> List<&2, U32>:
   match ws:
     case Nil{}:
       acc
@@ -786,7 +829,11 @@ def x_unpack32.onto.go(+ws: List<&2, U32>, +r: U32, +acc: List<&2, U32>) -> List
 # `acc`, with no closing reverse: the rope flatten below keeps one
 # reversed accumulator for the whole rope and reverses once at the
 # end, instead of reversing and appending leaf by leaf.
-def x_unpack32.onto(+n: U32, +ws: List<&2, U32>, +acc: List<&2, U32>) -> List<&2, U32>:
+def x_unpack32.onto(
+  +n: U32,
+  +ws: List<&2, U32>,
+  +acc: List<&2, U32>
+) -> List<&2, U32>:
   x_unpack32.onto.go(ws, U32.mod(n, 4), acc)
 
 def x_rope_len.go(+rope: List<&2, Bytes>, acc: U32) -> U32:
@@ -801,7 +848,13 @@ def x_rope_len.go(+rope: List<&2, Bytes>, acc: U32) -> U32:
 def x_rope_len(+rope: List<&2, Bytes>) -> U32:
   x_rope_len.go(rope, 0)
 
-def x_rope_cat.leaf_rev(+buf: List<&2, U32>, +len: U32, whole: Bool, +packed: Bool, +acc: List<&2, U32>) -> List<&2, U32>:
+def x_rope_cat.leaf_rev(
+  +buf: List<&2, U32>,
+  +len: U32,
+  whole: Bool,
+  +packed: Bool,
+  +acc: List<&2, U32>
+) -> List<&2, U32>:
   match whole:
     case True{}:
       match packed:
@@ -832,14 +885,20 @@ def x_rope_cat.go(+rope: List<&2, Bytes>, acc: List<&2, U32>) -> List<&2, U32>:
 def x_rope_cat(+rope: List<&2, Bytes>) -> List<&2, U32>:
   x_rope_cat.go(List.reverse(&2, Bytes, rope), Nil{})
 
-def x_rope_of.go(+frags: List<&2, List<&2, U32>>, acc: List<&2, Bytes>) -> List<&2, Bytes>:
+def x_rope_of.go(
+  +frags: List<&2, List<&2, U32>>,
+  acc: List<&2, Bytes>
+) -> List<&2, Bytes>:
   match frags:
     case Nil{}:
       acc
     case f <> t:
       x_rope_of.go(t, Bytes{f, x_len32(f), True{}, False{}} <> acc)
 
-def x_rope_of.rev(+frags: List<&2, List<&2, U32>>, acc: List<&2, List<&2, U32>>) -> List<&2, List<&2, U32>>:
+def x_rope_of.rev(
+  +frags: List<&2, List<&2, U32>>,
+  acc: List<&2, List<&2, U32>>
+) -> List<&2, List<&2, U32>>:
   match frags:
     case Nil{}:
       acc
@@ -913,8 +972,11 @@ def body_text(b: Body) -> String:
   x_utf8_decode(body_bytes(b))
 
 # This function builds the next frame and the remaining body.
-def body_frame.next(+b: Bytes, +t: List<&2, Bytes>, +len: U32) ->
-  Maybe<&2, Bytes> & Body:
+def body_frame.next(
+  +b: Bytes,
+  +t: List<&2, Bytes>,
+  +len: U32
+) -> Maybe<&2, Bytes> & Body:
   match b:
     case Bytes{buf, +blen, whole, packed}:
       (Some{Bytes{buf, blen, whole, packed}},
@@ -971,7 +1033,12 @@ def client.on.valid_host.put2(crlf: Bool, bad: Bool, sp: Bool) -> Bool:
     case False{}:
       client.on.valid_last(bad, sp)
 
-def client.on.valid_host.put(empty: Bool, crlf: Bool, bad: Bool, sp: Bool) -> Bool:
+def client.on.valid_host.put(
+  empty: Bool,
+  crlf: Bool,
+  bad: Bool,
+  sp: Bool
+) -> Bool:
   match empty:
     case True{}:
       False{}
@@ -1013,14 +1080,23 @@ def client_conc.count_go(reqs: List<&2, Request>, +acc: U32) -> U32:
 def client_conc.count(reqs: List<&2, Request>) -> U32:
   client_conc.count_go(reqs, 0)
 
-def client_conc.valid_go(reqs: List<&2, Request>, +host: String, +port: U32, ok: Bool) -> Bool:
+def client_conc.valid_go(
+  reqs: List<&2, Request>,
+  +host: String,
+  +port: U32,
+  ok: Bool
+) -> Bool:
   match reqs:
     case Nil{}:
       ok
     case Request{method, path, headers, body} <> t:
       client_conc.valid_go(t, host, port, Bool.and(ok, client.on.valid.go(host, port, path)))
 
-def client_conc.valid_all(reqs: List<&2, Request>, +host: String, +port: U32) -> Bool:
+def client_conc.valid_all(
+  reqs: List<&2, Request>,
+  +host: String,
+  +port: U32
+) -> Bool:
   client_conc.valid_go(reqs, host, port, True{})
 
 # The URL reader and the response projections (TASK-083): the parse both
@@ -1032,7 +1108,13 @@ def client_conc.valid_all(reqs: List<&2, Request>, +host: String, +port: U32) ->
 # reads as the path with a leading slash (RFC 3986 section 3.3).
 # ---------------------------------------------------------------------
 
-def x_url.bracket_end.put(h: Char, t: String, +acc: String, rec: String & String, is_end: Bool) -> String & String:
+def x_url.bracket_end.put(
+  h: Char,
+  t: String,
+  +acc: String,
+  rec: String & String,
+  is_end: Bool
+) -> String & String:
   match is_end:
     case True{}:
       (acc ++ Char.show(h), t)
@@ -1068,7 +1150,13 @@ def x_url.split_port.v6.done(hp: String & String) -> String & String:
 def x_url.split_port.v6(s: String) -> String & String:
   x_url.split_port.v6.done(x_url.bracket_end(s, SNil{}))
 
-def x_url.split_port.put(h: Char, t: String, +host: String, rec: String & String, is_colon: Bool) -> String & String:
+def x_url.split_port.put(
+  h: Char,
+  t: String,
+  +host: String,
+  rec: String & String,
+  is_colon: Bool
+) -> String & String:
   match is_colon:
     case True{}:
       (host, t)
@@ -1092,7 +1180,13 @@ def x_url.split_port.kind(is_v6: Bool, s: String) -> String & String:
 def x_url.split_port(+s: String) -> String & String:
   x_url.split_port.kind(String.starts_with(s, "["), s)
 
-def x_url.split_path.put(h: Char, t: String, +acc: String, rec: String & String, is_end: Bool) -> String & String:
+def x_url.split_path.put(
+  h: Char,
+  t: String,
+  +acc: String,
+  rec: String & String,
+  is_end: Bool
+) -> String & String:
   match is_end:
     case True{}:
       (acc, SCon{h, t})
@@ -1133,16 +1227,25 @@ def x_url.default_port(secure: Bool) -> U32:
     case False{}:
       80
 
-def x_url.done(secure: Bool, host: String, port: U32, path: String, ok: Bool) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+def x_url.done(
+  secure: Bool,
+  host: String,
+  port: U32,
+  path: String,
+  ok: Bool
+) -> Result<&1, &1, U32 & String, Bool & String & U32 & String>:
   match ok:
     case True{}:
       Done{(secure, host, port, path)}
     case False{}:
       Fail{(400, "bad url")}
 
-def x_url.port_read(secure: Bool, host: String, p: Maybe<&2, U32>, +path: String) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+def x_url.port_read(
+  secure: Bool,
+  host: String,
+  p: Maybe<&2, U32>,
+  +path: String
+) -> Result<&1, &1, U32 & String, Bool & String & U32 & String>:
   match p:
     case None{}:
       Fail{(400, "bad port")}
@@ -1150,62 +1253,86 @@ def x_url.port_read(secure: Bool, host: String, p: Maybe<&2, U32>, +path: String
       +c = port
       x_url.done(secure, host, c, path, Bool.and(client.on.valid_port(c), client.on.valid_path(path)))
 
-def x_url.port_empty(+secure: Bool, host: String, +portstr: String, +path: String, no_port: Bool) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+def x_url.port_empty(
+  +secure: Bool,
+  host: String,
+  +portstr: String,
+  +path: String,
+  no_port: Bool
+) -> Result<&1, &1, U32 & String, Bool & String & U32 & String>:
   match no_port:
     case True{}:
       x_url.done(secure, host, x_url.default_port(secure), path, client.on.valid_path(path))
     case False{}:
       x_url.port_read(secure, host, U32.read(portstr), path)
 
-def x_url.host(secure: Bool, host: String, +portstr: String, path: String, host_ok: Bool) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+def x_url.host(
+  secure: Bool,
+  host: String,
+  +portstr: String,
+  path: String,
+  host_ok: Bool
+) -> Result<&1, &1, U32 & String, Bool & String & U32 & String>:
   match host_ok:
     case False{}:
       Fail{(400, "bad host")}
     case True{}:
       x_url.port_empty(secure, host, portstr, path, String.is_empty(portstr))
 
-def x_url.after_host(secure: Bool, hp: String & String, path: String) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+def x_url.after_host(
+  secure: Bool,
+  hp: String & String,
+  path: String
+) -> Result<&1, &1, U32 & String, Bool & String & U32 & String>:
   (host, portstr) = hp
   +h1 = String.trim(host)
   x_url.host(secure, h1, portstr, path, client.on.valid_host(h1))
 
-def x_url.after_path(secure: Bool, hp: String & String) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+def x_url.after_path(
+  secure: Bool,
+  hp: String & String
+) -> Result<&1, &1, U32 & String, Bool & String & U32 & String>:
   (hostport, path0) = hp
   x_url.after_host(secure, x_url.split_port(hostport), x_url.norm_path(path0))
 
-def x_url.parts(secure: Bool, rest: String) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+def x_url.parts(
+  secure: Bool,
+  rest: String
+) -> Result<&1, &1, U32 & String, Bool & String & U32 & String>:
   x_url.after_path(secure, x_url.split_path(rest))
 
-def x_url.http(url: String, is_http: Bool) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+def x_url.http(
+  url: String,
+  is_http: Bool
+) -> Result<&1, &1, U32 & String, Bool & String & U32 & String>:
   match is_http:
     case True{}:
       x_url.parts(False{}, x_str_drop32(url, 7))
     case False{}:
       Fail{(400, "bad scheme")}
 
-def x_url.scheme(url: String, is_https: Bool, is_http: Bool) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+def x_url.scheme(
+  url: String,
+  is_https: Bool,
+  is_http: Bool
+) -> Result<&1, &1, U32 & String, Bool & String & U32 & String>:
   match is_https:
     case True{}:
       x_url.parts(True{}, x_str_drop32(url, 8))
     case False{}:
       x_url.http(url, is_http)
 
-def x_url.read(+url: String) ->
-  Result<&1, &1, U32 & String, Bool & String & U32 & String>:
+def x_url.read(
+  +url: String
+) -> Result<&1, &1, U32 & String, Bool & String & U32 & String>:
   x_url.scheme(url, String.starts_with(url, "https://"), String.starts_with(url, "http://"))
 
 # The response projections: text decodes the body with the UTF-8 machine,
 # raw hands the bytes over. Both carry the failure instead of swallowing
 # it. The wires wrap them in IO.pure at their call sites.
-def x_resp_text(r: Result<&1, &1, U32 & String, Response>) ->
-  Result<&1, &1, U32 & String, String>:
+def x_resp_text(
+  r: Result<&1, &1, U32 & String, Response>
+) -> Result<&1, &1, U32 & String, String>:
   match r:
     case Fail{e}:
       Fail{e}
@@ -1214,8 +1341,9 @@ def x_resp_text(r: Result<&1, &1, U32 & String, Response>) ->
         case Response{+status, +headers, +body}:
           Done{x_utf8_decode(body)}
 
-def x_resp_raw(r: Result<&1, &1, U32 & String, Response>) ->
-  Result<&1, &1, U32 & String, List<&2, U32>>:
+def x_resp_raw(
+  r: Result<&1, &1, U32 & String, Response>
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   match r:
     case Fail{e}:
       Fail{e}

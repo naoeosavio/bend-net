@@ -137,7 +137,12 @@ def wsm_utf8_encode.go4(+code: U32) -> List<&2, U32>:
 def wsm_utf8_encode.big(code: U32, is2: Bool, is3: Bool) -> List<&2, U32>:
   HTTP.x_utf8_encode.big(code, is2, is3)
 
-def wsm_utf8_encode.small(code: U32, is1: Bool, is2: Bool, is3: Bool) -> List<&2, U32>:
+def wsm_utf8_encode.small(
+  code: U32,
+  is1: Bool,
+  is2: Bool,
+  is3: Bool
+) -> List<&2, U32>:
   HTTP.x_utf8_encode.small(code, is1, is2, is3)
 
 def wsm_utf8_encode_char(+code: U32) -> List<&2, U32>:
@@ -250,7 +255,11 @@ def wsm_conn_has_upgrade(+val: String) -> Bool:
 def wsm_trim_nonempty(+tok: String) -> Bool:
   Bool.not(String.is_empty(String.trim(tok)))
 
-def wsm_proto_cons(+trimmed: String, +rest: List<&2, String>, keep: Bool) -> List<&2, String>:
+def wsm_proto_cons(
+  +trimmed: String,
+  +rest: List<&2, String>,
+  keep: Bool
+) -> List<&2, String>:
   match keep:
     case True{}:
       trimmed <> rest
@@ -278,7 +287,10 @@ def wsm_list_contains(xs: List<&2, String>, +item: String) -> Bool:
       +it = item
       Bool.or(String.eq(hh, it), wsm_list_contains(t, it))
 
-def wsm_pick_go(+served: List<&2, String>, +client: List<&2, String>) -> Maybe<&2, String>:
+def wsm_pick_go(
+  +served: List<&2, String>,
+  +client: List<&2, String>
+) -> Maybe<&2, String>:
   match served:
     case Nil{}:
       None{}
@@ -290,17 +302,30 @@ def wsm_pick_go(+served: List<&2, String>, +client: List<&2, String>) -> Maybe<&
       +cc2 = cc
       Bool.pick(Maybe<&2, String>, wsm_list_contains(cc, hh), Some{hh2}, wsm_pick_go(tt, cc2))
 
-def wsm_pick_sub(+client: List<&2, String>, +served: List<&2, String>) -> Maybe<&2, String>:
+def wsm_pick_sub(
+  +client: List<&2, String>,
+  +served: List<&2, String>
+) -> Maybe<&2, String>:
   wsm_pick_go(served, client)
 
-def wsm_scan_proto_add(+acc: List<&2, String>, +val: String, is_proto: Bool) -> List<&2, String>:
+def wsm_scan_proto_add(
+  +acc: List<&2, String>,
+  +val: String,
+  is_proto: Bool
+) -> List<&2, String>:
   match is_proto:
     case True{}:
       List.append(&2, String, acc, wsm_protos_of(val))
     case False{}:
       acc
 
-def wsm_scan_go(hs: List<&2, HTTP.Hdr>, +key_acc: String, up_ok: Bool, ver_ok: Bool, conn_ok: Bool) -> String & Bool:
+def wsm_scan_go(
+  hs: List<&2, HTTP.Hdr>,
+  +key_acc: String,
+  up_ok: Bool,
+  ver_ok: Bool,
+  conn_ok: Bool
+) -> String & Bool:
   match hs:
     case Nil{}:
       (key_acc, Bool.and(up_ok, Bool.and(ver_ok, Bool.and(conn_ok, wsm_key_ok(key_acc)))))
@@ -313,7 +338,14 @@ def wsm_scan_go(hs: List<&2, HTTP.Hdr>, +key_acc: String, up_ok: Bool, ver_ok: B
 def wsm_scan(hs: List<&2, HTTP.Hdr>) -> String & Bool:
   wsm_scan_go(hs, "", False{}, False{}, False{})
 
-def wsm_scan_full_go(hs: List<&2, HTTP.Hdr>, +key_acc: String, up_ok: Bool, ver_ok: Bool, conn_ok: Bool, +proto_acc: List<&2, String>) -> String & Bool & List<&2, String>:
+def wsm_scan_full_go(
+  hs: List<&2, HTTP.Hdr>,
+  +key_acc: String,
+  up_ok: Bool,
+  ver_ok: Bool,
+  conn_ok: Bool,
+  +proto_acc: List<&2, String>
+) -> String & Bool & List<&2, String>:
   match hs:
     case Nil{}:
       (key_acc, Bool.and(up_ok, Bool.and(ver_ok, Bool.and(conn_ok, wsm_key_ok(key_acc)))), proto_acc)
@@ -344,46 +376,78 @@ def wsm_accept_hdrs(+accept: String) -> List<&2, HTTP.Hdr>:
 def wsm_accept_hdrs_sub(+accept: String, +proto: String) -> List<&2, HTTP.Hdr>:
   [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Accept", accept}, HTTP.Hdr{"Sec-WebSocket-Protocol", proto}]
 
-def wsm_valid_headers(+key: String, ok: Bool) -> Result<&1, &1, U32 & String, String>:
+def wsm_valid_headers(
+  +key: String,
+  ok: Bool
+) -> Result<&1, &1, U32 & String, String>:
   match ok:
     case True{}:
       Done{key}
     case False{}:
       Fail{(400, "bad headers")}
 
-def wsm_valid_method(+key: String, headers_ok: Bool, is_get: Bool) -> Result<&1, &1, U32 & String, String>:
+def wsm_valid_method(
+  +key: String,
+  headers_ok: Bool,
+  is_get: Bool
+) -> Result<&1, &1, U32 & String, String>:
   match is_get:
     case True{}:
       wsm_valid_headers(key, headers_ok)
     case False{}:
       Fail{(400, "bad method")}
 
-def wsm_validate.go(+m: String, pair: String & Bool) -> Result<&1, &1, U32 & String, String>:
+def wsm_validate.go(
+  +m: String,
+  pair: String & Bool
+) -> Result<&1, &1, U32 & String, String>:
   (key, ok) = pair
   wsm_valid_method(key, ok, String.eq(m, "GET"))
 
-def wsm_validate(+m: String, hs: List<&2, HTTP.Hdr>) -> Result<&1, &1, U32 & String, String>:
+def wsm_validate(
+  +m: String,
+  hs: List<&2, HTTP.Hdr>
+) -> Result<&1, &1, U32 & String, String>:
   wsm_validate.go(m, wsm_scan(hs))
 
-def wsm_valid_sub.go(+key: String, ok: Bool, +cprotos: List<&2, String>, +wanted: List<&2, String>) -> Result<&1, &1, U32 & String, String & Maybe<&2, String>>:
+def wsm_valid_sub.go(
+  +key: String,
+  ok: Bool,
+  +cprotos: List<&2, String>,
+  +wanted: List<&2, String>
+) -> Result<&1, &1, U32 & String, String & Maybe<&2, String>>:
   match ok:
     case True{}:
       Done{(key, wsm_pick_sub(cprotos, wanted))}
     case False{}:
       Fail{(400, "bad headers")}
 
-def wsm_validate_sub.method(+key: String, ok: Bool, +cprotos: List<&2, String>, +wanted: List<&2, String>, is_get: Bool) -> Result<&1, &1, U32 & String, String & Maybe<&2, String>>:
+def wsm_validate_sub.method(
+  +key: String,
+  ok: Bool,
+  +cprotos: List<&2, String>,
+  +wanted: List<&2, String>,
+  is_get: Bool
+) -> Result<&1, &1, U32 & String, String & Maybe<&2, String>>:
   match is_get:
     case True{}:
       wsm_valid_sub.go(key, ok, cprotos, wanted)
     case False{}:
       Fail{(400, "bad method")}
 
-def wsm_validate_sub.go(+m: String, trio: String & Bool & List<&2, String>, +wanted: List<&2, String>) -> Result<&1, &1, U32 & String, String & Maybe<&2, String>>:
+def wsm_validate_sub.go(
+  +m: String,
+  trio: String & Bool & List<&2, String>,
+  +wanted: List<&2, String>
+) -> Result<&1, &1, U32 & String, String & Maybe<&2, String>>:
   (key, ok, cprotos) = trio
   wsm_validate_sub.method(key, ok, cprotos, wanted, String.eq(m, "GET"))
 
-def wsm_validate_sub(+m: String, hs: List<&2, HTTP.Hdr>, +wanted: List<&2, String>) -> Result<&1, &1, U32 & String, String & Maybe<&2, String>>:
+def wsm_validate_sub(
+  +m: String,
+  hs: List<&2, HTTP.Hdr>,
+  +wanted: List<&2, String>
+) -> Result<&1, &1, U32 & String, String & Maybe<&2, String>>:
   wsm_validate_sub.go(m, wsm_scan_full(hs), wanted)
 
 # The client request is an httpx.Request, not head text: the lane renders
@@ -402,14 +466,21 @@ def wsm_protos_bad(protos: List<&2, String>) -> Bool:
       +hh = h
       Bool.or(wsm_has_crlf(hh), wsm_protos_bad(t))
 
-def wsm_client_req.go(+path: String, +key: String, bad: Bool) -> Result<&1, &1, U32 & String, HTTP.Request>:
+def wsm_client_req.go(
+  +path: String,
+  +key: String,
+  bad: Bool
+) -> Result<&1, &1, U32 & String, HTTP.Request>:
   match bad:
     case True{}:
       Fail{(400, "bad request")}
     case False{}:
       Done{HTTP.Request{"GET", path, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Key", key}, HTTP.Hdr{"Sec-WebSocket-Version", "13"}], HTTP.body_flat(Nil{})}}
 
-def wsm_client_request(+path: String, +key: String) -> Result<&1, &1, U32 & String, HTTP.Request>:
+def wsm_client_request(
+  +path: String,
+  +key: String
+) -> Result<&1, &1, U32 & String, HTTP.Request>:
   wsm_client_req.go(path, key, wsm_bad_req(path, key))
 
 def wsm_has_proto(protos: List<&2, String>) -> Bool:
@@ -422,21 +493,35 @@ def wsm_has_proto(protos: List<&2, String>) -> Bool:
 def wsm_proto_join(+protos: List<&2, String>) -> String:
   String.join(protos, ", ")
 
-def wsm_client_req_sub.hs(+path: String, +key: String, +protos: List<&2, String>, has_any: Bool) -> Result<&1, &1, U32 & String, HTTP.Request>:
+def wsm_client_req_sub.hs(
+  +path: String,
+  +key: String,
+  +protos: List<&2, String>,
+  has_any: Bool
+) -> Result<&1, &1, U32 & String, HTTP.Request>:
   match has_any:
     case True{}:
       Done{HTTP.Request{"GET", path, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Key", key}, HTTP.Hdr{"Sec-WebSocket-Protocol", wsm_proto_join(protos)}, HTTP.Hdr{"Sec-WebSocket-Version", "13"}], HTTP.body_flat(Nil{})}}
     case False{}:
       Done{HTTP.Request{"GET", path, [HTTP.Hdr{"Upgrade", "websocket"}, HTTP.Hdr{"Connection", "Upgrade"}, HTTP.Hdr{"Sec-WebSocket-Key", key}, HTTP.Hdr{"Sec-WebSocket-Version", "13"}], HTTP.body_flat(Nil{})}}
 
-def wsm_client_req_sub.go(+path: String, +key: String, +protos: List<&2, String>, bad: Bool) -> Result<&1, &1, U32 & String, HTTP.Request>:
+def wsm_client_req_sub.go(
+  +path: String,
+  +key: String,
+  +protos: List<&2, String>,
+  bad: Bool
+) -> Result<&1, &1, U32 & String, HTTP.Request>:
   match bad:
     case True{}:
       Fail{(400, "bad request")}
     case False{}:
       wsm_client_req_sub.hs(path, key, protos, wsm_has_proto(protos))
 
-def wsm_client_request_sub(+path: String, +key: String, +protos: List<&2, String>) -> Result<&1, &1, U32 & String, HTTP.Request>:
+def wsm_client_request_sub(
+  +path: String,
+  +key: String,
+  +protos: List<&2, String>
+) -> Result<&1, &1, U32 & String, HTTP.Request>:
   wsm_client_req_sub.go(path, key, protos, Bool.or(wsm_bad_req(path, key), wsm_protos_bad(protos)))
 
 # Text entry points (pure, TASK-028 Phase 5.5): head text in, head text
@@ -456,8 +541,10 @@ def wsm_client_request_sub(+path: String, +key: String, +protos: List<&2, String
 # upgrade lane deleted).
 # ---------------------------------------------------------------------
 
-def wsm_text_parse_req(tok: Result<&1, &1, U32 & String, String & String & String & Bool>, hs: Result<&1, &1, U32 & String, List<&2, HTTP.Hdr>>) ->
-  Result<&1, &1, U32 & String, String & List<&2, HTTP.Hdr>>:
+def wsm_text_parse_req(
+  tok: Result<&1, &1, U32 & String, String & String & String & Bool>,
+  hs: Result<&1, &1, U32 & String, List<&2, HTTP.Hdr>>
+) -> Result<&1, &1, U32 & String, String & List<&2, HTTP.Hdr>>:
   match tok:
     case Fail{e}:
       Fail{e}
@@ -469,13 +556,17 @@ def wsm_text_parse_req(tok: Result<&1, &1, U32 & String, String & String & Strin
         case Done{headers}:
           Bool.pick(Result<&1, &1, U32 & String, String & List<&2, HTTP.Hdr>>, ok, Done{(m, headers)}, Fail{(400, "bad request line")})
 
-def wsm_text_hs_of(raw: String) -> Result<&1, &1, U32 & String, String & List<&2, HTTP.Hdr>>:
+def wsm_text_hs_of(
+  raw: String
+) -> Result<&1, &1, U32 & String, String & List<&2, HTTP.Hdr>>:
   split = HTTP1.x_h1.split(HTTP.x_str_bytes(raw))
   head = HTTP1.x_h1.split_head(split)
   +lines = HTTP1.x_h1.head_lines(head)
   wsm_text_parse_req(HTTP1.x_h1.req_tok(String.split(HTTP1.x_h1.first_line(lines), ' ')), HTTP1.x_h1.parse_hs(HTTP1.x_h1.rest_lines(lines)))
 
-def wsm_text_validate.go(r: Result<&1, &1, U32 & String, String & List<&2, HTTP.Hdr>>) -> Result<&1, &1, U32 & String, String>:
+def wsm_text_validate.go(
+  r: Result<&1, &1, U32 & String, String & List<&2, HTTP.Hdr>>
+) -> Result<&1, &1, U32 & String, String>:
   match r:
     case Fail{e}:
       Fail{e}
@@ -486,8 +577,10 @@ def wsm_text_validate.go(r: Result<&1, &1, U32 & String, String & List<&2, HTTP.
 def wsm_text_validate(raw: String) -> Result<&1, &1, U32 & String, String>:
   wsm_text_validate.go(wsm_text_hs_of(raw))
 
-def wsm_text_validate_sub.go(r: Result<&1, &1, U32 & String, String & List<&2, HTTP.Hdr>>, +wanted: List<&2, String>) ->
-  Result<&1, &1, U32 & String, String & Maybe<&2, String>>:
+def wsm_text_validate_sub.go(
+  r: Result<&1, &1, U32 & String, String & List<&2, HTTP.Hdr>>,
+  +wanted: List<&2, String>
+) -> Result<&1, &1, U32 & String, String & Maybe<&2, String>>:
   match r:
     case Fail{e}:
       Fail{e}
@@ -495,13 +588,19 @@ def wsm_text_validate_sub.go(r: Result<&1, &1, U32 & String, String & List<&2, H
       (m, hs) = pair
       wsm_validate_sub(m, hs, wanted)
 
-def wsm_text_validate_sub(raw: String, +wanted: List<&2, String>) -> Result<&1, &1, U32 & String, String & Maybe<&2, String>>:
+def wsm_text_validate_sub(
+  raw: String,
+  +wanted: List<&2, String>
+) -> Result<&1, &1, U32 & String, String & Maybe<&2, String>>:
   wsm_text_validate_sub.go(wsm_text_hs_of(raw), wanted)
 
 def wsm_text_accept(+accept: String) -> List<&2, U32>:
   HTTP1.x_h1.show_resp_head(101, wsm_accept_hdrs(accept))
 
-def wsm_text_accept_sub(pick: Maybe<&2, String>, +accept: String) -> List<&2, U32>:
+def wsm_text_accept_sub(
+  pick: Maybe<&2, String>,
+  +accept: String
+) -> List<&2, U32>:
   match pick:
     case Some{p}:
       HTTP1.x_h1.show_resp_head(101, wsm_accept_hdrs_sub(accept, p))
@@ -517,14 +616,18 @@ def wsm_text_str(+bs: List<&2, U32>) -> Result<&1, &1, U32 & String, String>:
     case b <> t:
       Done{HTTP.x_bytes_str(bs)}
 
-def wsm_text_key.go(r: Result<&1, &1, U32 & String, String>) -> Result<&1, &1, U32 & String, String>:
+def wsm_text_key.go(
+  r: Result<&1, &1, U32 & String, String>
+) -> Result<&1, &1, U32 & String, String>:
   match r:
     case Fail{e}:
       Fail{e}
     case Done{key}:
       wsm_text_str(wsm_text_accept(wsm_accept_of(key)))
 
-def wsm_text_key_sub.go(r: Result<&1, &1, U32 & String, String & Maybe<&2, String>>) -> Result<&1, &1, U32 & String, String>:
+def wsm_text_key_sub.go(
+  r: Result<&1, &1, U32 & String, String & Maybe<&2, String>>
+) -> Result<&1, &1, U32 & String, String>:
   match r:
     case Fail{e}:
       Fail{e}
@@ -540,27 +643,45 @@ def wsm_text_key_sub.go(r: Result<&1, &1, U32 & String, String & Maybe<&2, Strin
 def wsm_show_101(+accept: String) -> Result<&1, &1, U32 & String, String>:
   wsm_text_str(wsm_text_accept(accept))
 
-def wsm_show_101_sub(+accept: String, proto: Maybe<&2, String>) -> Result<&1, &1, U32 & String, String>:
+def wsm_show_101_sub(
+  +accept: String,
+  proto: Maybe<&2, String>
+) -> Result<&1, &1, U32 & String, String>:
   wsm_text_str(wsm_text_accept_sub(proto, accept))
 
 def wsm_handshake(raw: String) -> Result<&1, &1, U32 & String, String>:
   wsm_text_key.go(wsm_text_validate(raw))
 
-def wsm_handshake_sub(raw: String, +wanted: List<&2, String>) -> Result<&1, &1, U32 & String, String>:
+def wsm_handshake_sub(
+  raw: String,
+  +wanted: List<&2, String>
+) -> Result<&1, &1, U32 & String, String>:
   wsm_text_key_sub.go(wsm_text_validate_sub(raw, wanted))
 
-def wsm_client_head.render_bytes(r: Result<&1, &1, U32 & String, List<&2, U32>>) -> Result<&1, &1, U32 & String, String>:
+def wsm_client_head.render_bytes(
+  r: Result<&1, &1, U32 & String, List<&2, U32>>
+) -> Result<&1, &1, U32 & String, String>:
   match r:
     case Fail{e}:
       Fail{e}
     case Done{bs}:
       Done{HTTP.x_bytes_str(bs)}
 
-def wsm_client_head.render(+method: String, +path: String, +host: String, +port: U32, hs: List<&2, HTTP.Hdr>, +body: HTTP.Body) ->
-  Result<&1, &1, U32 & String, String>:
+def wsm_client_head.render(
+  +method: String,
+  +path: String,
+  +host: String,
+  +port: U32,
+  hs: List<&2, HTTP.Hdr>,
+  +body: HTTP.Body
+) -> Result<&1, &1, U32 & String, String>:
   wsm_client_head.render_bytes(HTTP1.x_h1.render_req.go(True{}, False{}, method, path, host, port, hs, HTTP.body_bytes(body), HTTP.body_len(body)))
 
-def wsm_client_head.go(r: Result<&1, &1, U32 & String, HTTP.Request>, +host: String, +port: U32) -> Result<&1, &1, U32 & String, String>:
+def wsm_client_head.go(
+  r: Result<&1, &1, U32 & String, HTTP.Request>,
+  +host: String,
+  +port: U32
+) -> Result<&1, &1, U32 & String, String>:
   match r:
     case Fail{e}:
       Fail{e}
@@ -569,10 +690,21 @@ def wsm_client_head.go(r: Result<&1, &1, U32 & String, HTTP.Request>, +host: Str
         case HTTP.Request{method, path, headers, body}:
           wsm_client_head.render(method, path, host, port, headers, body)
 
-def wsm_client_head(+host: String, +port: U32, +path: String, +key: String) -> Result<&1, &1, U32 & String, String>:
+def wsm_client_head(
+  +host: String,
+  +port: U32,
+  +path: String,
+  +key: String
+) -> Result<&1, &1, U32 & String, String>:
   wsm_client_head.go(wsm_client_request(path, key), host, port)
 
-def wsm_client_head_sub(+host: String, +port: U32, +path: String, +key: String, +protos: List<&2, String>) -> Result<&1, &1, U32 & String, String>:
+def wsm_client_head_sub(
+  +host: String,
+  +port: U32,
+  +path: String,
+  +key: String,
+  +protos: List<&2, String>
+) -> Result<&1, &1, U32 & String, String>:
   wsm_client_head.go(wsm_client_request_sub(path, key, protos), host, port)
 
 # Client-side 101 validation over the lane's parsed Response: status 101
@@ -592,14 +724,26 @@ def wsm_client_acc.go(hs: List<&2, HTTP.Hdr>, +want: String, got: Bool) -> Bool:
 def wsm_client_ok(+status: U32, hs: List<&2, HTTP.Hdr>, +want: String) -> Bool:
   Bool.and(U32.is_eq(status, 101), wsm_client_acc.go(hs, want, False{}))
 
-def wsm_client_check_end(+offered: List<&2, String>, +found: String, acc_ok: Bool, got: Bool) -> Bool:
+def wsm_client_check_end(
+  +offered: List<&2, String>,
+  +found: String,
+  acc_ok: Bool,
+  got: Bool
+) -> Bool:
   match got:
     case True{}:
       Bool.and(acc_ok, wsm_list_contains(offered, found))
     case False{}:
       acc_ok
 
-def wsm_client_check_go(hs: List<&2, HTTP.Hdr>, +want: String, +offered: List<&2, String>, acc_ok: Bool, +found: String, got: Bool) -> Bool:
+def wsm_client_check_go(
+  hs: List<&2, HTTP.Hdr>,
+  +want: String,
+  +offered: List<&2, String>,
+  acc_ok: Bool,
+  +found: String,
+  got: Bool
+) -> Bool:
   match hs:
     case Nil{}:
       wsm_client_check_end(offered, found, acc_ok, got)
@@ -613,7 +757,12 @@ def wsm_client_check_go(hs: List<&2, HTTP.Hdr>, +want: String, +offered: List<&2
       +found2 = found
       wsm_client_check_go(t, want2, off2, Bool.or(acc_ok, Bool.and(wsm_eq_ci(nn, "Sec-WebSocket-Accept"), String.eq(String.trim(vv), want))), Bool.pick(String, wsm_eq_ci(nn2, "Sec-WebSocket-Protocol"), String.trim(vv2), found2), Bool.or(got, wsm_eq_ci(nn, "Sec-WebSocket-Protocol")))
 
-def wsm_client_ok_sub(+status: U32, hs: List<&2, HTTP.Hdr>, +want: String, +offered: List<&2, String>) -> Bool:
+def wsm_client_ok_sub(
+  +status: U32,
+  hs: List<&2, HTTP.Hdr>,
+  +want: String,
+  +offered: List<&2, String>
+) -> Bool:
   Bool.and(U32.is_eq(status, 101), wsm_client_check_go(hs, want, offered, False{}, "", False{}))
 
 # Pure compatibility defs (TASK-028 Phase 5.7): names the retired
@@ -777,7 +926,11 @@ def wsm_msg_to_bytes(msg: WSMessage) -> List<&2, U32>:
 def wsm_max_payload() -> U32:
   16777216
 
-def wsm_msg_of_frame.go2(is_text: Bool, is_bin: Bool, +pay: List<&2, U32>) -> Result<&1, &1, U32 & String, WSMessage>:
+def wsm_msg_of_frame.go2(
+  is_text: Bool,
+  is_bin: Bool,
+  +pay: List<&2, U32>
+) -> Result<&1, &1, U32 & String, WSMessage>:
   match is_text is_bin:
     case True{} True{}:
       Done{WSText{wsm_utf8_decode(pay)}}
@@ -788,14 +941,23 @@ def wsm_msg_of_frame.go2(is_text: Bool, is_bin: Bool, +pay: List<&2, U32>) -> Re
     case False{} False{}:
       Fail{(400, "not data")}
 
-def wsm_msg_of_frame.go(fin: Bool, is_text: Bool, is_bin: Bool, +pay: List<&2, U32>) -> Result<&1, &1, U32 & String, WSMessage>:
+def wsm_msg_of_frame.go(
+  fin: Bool,
+  is_text: Bool,
+  is_bin: Bool,
+  +pay: List<&2, U32>
+) -> Result<&1, &1, U32 & String, WSMessage>:
   match fin:
     case True{}:
       wsm_msg_of_frame.go2(is_text, is_bin, pay)
     case False{}:
       Fail{(400, "fragmented")}
 
-def wsm_msg_of_frame(fin: Bool, +op: U32, +pay: List<&2, U32>) -> Result<&1, &1, U32 & String, WSMessage>:
+def wsm_msg_of_frame(
+  fin: Bool,
+  +op: U32,
+  +pay: List<&2, U32>
+) -> Result<&1, &1, U32 & String, WSMessage>:
   wsm_msg_of_frame.go(fin, U32.is_eq(op, 1), U32.is_eq(op, 2), pay)
 
 # Close payload validation (RFC 6455 section 5.5.1): empty or a 2-byte
@@ -813,34 +975,54 @@ def wsm_close_reserved(+code: U32) -> Bool:
 def wsm_close_code_ok(+code: U32) -> Bool:
   Bool.and(wsm_close_in1000(code), Bool.not(wsm_close_reserved(code)))
 
-def wsm_close_reason.go(+pay: List<&2, U32>, ok: Bool) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def wsm_close_reason.go(
+  +pay: List<&2, U32>,
+  ok: Bool
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   match ok:
     case True{}:
       Done{pay}
     case False{}:
       Fail{(1007, "bad close reason")}
 
-def wsm_close_reason(+pay: List<&2, U32>, +reason: List<&2, U32>) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def wsm_close_reason(
+  +pay: List<&2, U32>,
+  +reason: List<&2, U32>
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   wsm_close_reason.go(pay, wsm_utf8_ok(reason))
 
-def wsm_close_code.go(+pay: List<&2, U32>, +reason: List<&2, U32>, ok: Bool) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def wsm_close_code.go(
+  +pay: List<&2, U32>,
+  +reason: List<&2, U32>,
+  ok: Bool
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   match ok:
     case True{}:
       wsm_close_reason(pay, reason)
     case False{}:
       Fail{(1002, "bad close code")}
 
-def wsm_close_code(+pay: List<&2, U32>, +code: U32, +reason: List<&2, U32>) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def wsm_close_code(
+  +pay: List<&2, U32>,
+  +code: U32,
+  +reason: List<&2, U32>
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   wsm_close_code.go(pay, reason, wsm_close_code_ok(code))
 
-def wsm_close_hi(+pay: List<&2, U32>, +hi: U32, +t: List<&2, U32>) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def wsm_close_hi(
+  +pay: List<&2, U32>,
+  +hi: U32,
+  +t: List<&2, U32>
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   match t:
     case Nil{}:
       Fail{(1002, "short close")}
     case lo <> reason:
       wsm_close_code(pay, (hi * 256 + lo : U32), reason)
 
-def wsm_close_norm(+pay: List<&2, U32>) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def wsm_close_norm(
+  +pay: List<&2, U32>
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   match pay:
     case Nil{}:
       Done{[3, 237]}
@@ -869,104 +1051,183 @@ def wsm_close_ev(+pay: List<&2, U32>) -> WSEv:
 def wsm_frag_capped(+buf: List<&2, U32>) -> Bool:
   U32.is_le(HTTP.x_len32(buf), wsm_max_payload())
 
-def wsm_frag_text.go(+buf: List<&2, U32>, ok: Bool) -> Result<&1, &1, U32 & String, WSMessage>:
+def wsm_frag_text.go(
+  +buf: List<&2, U32>,
+  ok: Bool
+) -> Result<&1, &1, U32 & String, WSMessage>:
   match ok:
     case True{}:
       Done{WSText{wsm_utf8_decode(buf)}}
     case False{}:
       Fail{(1007, "bad utf8")}
 
-def wsm_frag_text(+buf: List<&2, U32>) -> Result<&1, &1, U32 & String, WSMessage>:
+def wsm_frag_text(
+  +buf: List<&2, U32>
+) -> Result<&1, &1, U32 & String, WSMessage>:
   wsm_frag_text.go(buf, wsm_utf8_ok(buf))
 
-def wsm_frag_msg.go(+op: U32, +buf: List<&2, U32>, is_text: Bool) -> Result<&1, &1, U32 & String, WSMessage>:
+def wsm_frag_msg.go(
+  +op: U32,
+  +buf: List<&2, U32>,
+  is_text: Bool
+) -> Result<&1, &1, U32 & String, WSMessage>:
   match is_text:
     case True{}:
       wsm_frag_text(buf)
     case False{}:
       Done{WSBin{buf}}
 
-def wsm_frag_msg(+op: U32, +buf: List<&2, U32>) -> Result<&1, &1, U32 & String, WSMessage>:
+def wsm_frag_msg(
+  +op: U32,
+  +buf: List<&2, U32>
+) -> Result<&1, &1, U32 & String, WSMessage>:
   wsm_frag_msg.go(op, buf, U32.is_eq(op, 1))
 
-def wsm_frag_msg_done(r: Result<&1, &1, U32 & String, WSMessage>) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
+def wsm_frag_msg_done(
+  r: Result<&1, &1, U32 & String, WSMessage>
+) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
   match r:
     case Fail{e}:
       Fail{e}
     case Done{msg}:
       Done{(FragIdle{}, Some{msg})}
 
-def wsm_frag_single_msg(+op: U32, +pay: List<&2, U32>) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
+def wsm_frag_single_msg(
+  +op: U32,
+  +pay: List<&2, U32>
+) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
   wsm_frag_msg_done(wsm_frag_msg(op, pay))
 
-def wsm_frag_single.go(+op: U32, +pay: List<&2, U32>, ok: Bool) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
+def wsm_frag_single.go(
+  +op: U32,
+  +pay: List<&2, U32>,
+  ok: Bool
+) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
   match ok:
     case True{}:
       wsm_frag_single_msg(op, pay)
     case False{}:
       Fail{(413, "message too large")}
 
-def wsm_frag_single(+op: U32, +pay: List<&2, U32>) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
+def wsm_frag_single(
+  +op: U32,
+  +pay: List<&2, U32>
+) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
   wsm_frag_single.go(op, pay, wsm_frag_capped(pay))
 
-def wsm_frag_begin.go(+op: U32, +pay: List<&2, U32>, ok: Bool) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
+def wsm_frag_begin.go(
+  +op: U32,
+  +pay: List<&2, U32>,
+  ok: Bool
+) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
   match ok:
     case True{}:
       Done{(FragOpen{op, HTTP.x_cat(pay)}, None{})}
     case False{}:
       Fail{(413, "fragment too large")}
 
-def wsm_frag_begin(+op: U32, +pay: List<&2, U32>) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
+def wsm_frag_begin(
+  +op: U32,
+  +pay: List<&2, U32>
+) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
   wsm_frag_begin.go(op, pay, wsm_frag_capped(pay))
 
-def wsm_frag_first(fin: Bool, +op: U32, +pay: List<&2, U32>) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
+def wsm_frag_first(
+  fin: Bool,
+  +op: U32,
+  +pay: List<&2, U32>
+) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
   match fin:
     case True{}:
       wsm_frag_single(op, pay)
     case False{}:
       wsm_frag_begin(op, pay)
 
-def wsm_frag_open.go(fin: Bool, +op: U32, +pay: List<&2, U32>, is_data: Bool) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
+def wsm_frag_open.go(
+  fin: Bool,
+  +op: U32,
+  +pay: List<&2, U32>,
+  is_data: Bool
+) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
   match is_data:
     case True{}:
       wsm_frag_first(fin, op, pay)
     case False{}:
       Fail{(400, "not data")}
 
-def wsm_frag_open(fin: Bool, +op: U32, +pay: List<&2, U32>) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
+def wsm_frag_open(
+  fin: Bool,
+  +op: U32,
+  +pay: List<&2, U32>
+) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
   wsm_frag_open.go(fin, op, pay, Bool.or(U32.is_eq(op, 1), U32.is_eq(op, 2)))
 
-def wsm_frag_last(fin: Bool, +op0: U32, +grown: List<&2, U32>) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
+def wsm_frag_last(
+  fin: Bool,
+  +op0: U32,
+  +grown: List<&2, U32>
+) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
   match fin:
     case True{}:
       wsm_frag_single_msg(op0, HTTP.x_cat(grown))
     case False{}:
       Done{(FragOpen{op0, grown}, None{})}
 
-def wsm_frag_cont2(fin: Bool, +op0: U32, +grown: List<&2, U32>, ok: Bool) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
+def wsm_frag_cont2(
+  fin: Bool,
+  +op0: U32,
+  +grown: List<&2, U32>,
+  ok: Bool
+) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
   match ok:
     case True{}:
       wsm_frag_last(fin, op0, grown)
     case False{}:
       Fail{(413, "message too large")}
 
-def wsm_frag_cont.go(fin: Bool, +op0: U32, +grown: List<&2, U32>) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
+def wsm_frag_cont.go(
+  fin: Bool,
+  +op0: U32,
+  +grown: List<&2, U32>
+) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
   wsm_frag_cont2(fin, op0, grown, wsm_frag_capped(grown))
 
-def wsm_frag_cont(fin: Bool, +op0: U32, +buf: List<&2, U32>, +pay: List<&2, U32>) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
+def wsm_frag_cont(
+  fin: Bool,
+  +op0: U32,
+  +buf: List<&2, U32>,
+  +pay: List<&2, U32>
+) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
   wsm_frag_cont.go(fin, op0, HTTP.x_rev_push(pay, buf))
 
-def wsm_frag_got.go(fin: Bool, +op0: U32, +buf: List<&2, U32>, +pay: List<&2, U32>, is_cont: Bool) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
+def wsm_frag_got.go(
+  fin: Bool,
+  +op0: U32,
+  +buf: List<&2, U32>,
+  +pay: List<&2, U32>,
+  is_cont: Bool
+) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
   match is_cont:
     case True{}:
       wsm_frag_cont(fin, op0, buf, pay)
     case False{}:
       Fail{(400, "mixed fragment")}
 
-def wsm_frag_got(fin: Bool, +op: U32, +op0: U32, +pay: List<&2, U32>, +buf: List<&2, U32>) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
+def wsm_frag_got(
+  fin: Bool,
+  +op: U32,
+  +op0: U32,
+  +pay: List<&2, U32>,
+  +buf: List<&2, U32>
+) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
   wsm_frag_got.go(fin, op0, buf, pay, U32.is_eq(op, 0))
 
-def wsm_frag_step(+acc: MsgAcc, fin: Bool, +op: U32, +pay: List<&2, U32>) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
+def wsm_frag_step(
+  +acc: MsgAcc,
+  fin: Bool,
+  +op: U32,
+  +pay: List<&2, U32>
+) -> Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>:
   match acc:
     case FragIdle{}:
       wsm_frag_open(fin, op, pay)
@@ -980,7 +1241,9 @@ def wsm_frag_done(+acc2: MsgAcc, maybe: Maybe<&2, WSMessage>) -> WsStep:
     case Some{msg}:
       StepEv{EvMsg{msg}}
 
-def wsm_frag_ev.go(r: Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>) -> WsStep:
+def wsm_frag_ev.go(
+  r: Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>>
+) -> WsStep:
   match r:
     case Fail{(c, m)}:
       StepEv{EvError{c, m}}
@@ -988,7 +1251,12 @@ def wsm_frag_ev.go(r: Result<&1, &1, U32 & String, MsgAcc & Maybe<&2, WSMessage>
       (acc2, maybe) = pr
       wsm_frag_done(acc2, maybe)
 
-def wsm_frag_ev(+acc: MsgAcc, fin: Bool, +op: U32, +pay: List<&2, U32>) -> WsStep:
+def wsm_frag_ev(
+  +acc: MsgAcc,
+  fin: Bool,
+  +op: U32,
+  +pay: List<&2, U32>
+) -> WsStep:
   wsm_frag_ev.go(wsm_frag_step(acc, fin, op, pay))
 
 # A whole data message that arrives while a fragment is still open is a
@@ -1021,7 +1289,14 @@ def wsm_out_op_of(out: WSOut) -> U32:
     case OutRaw{bs}:
       255
 
-def wsm_unmask_byte(+b: U32, +k0: U32, +k1: U32, +k2: U32, +k3: U32, pos: U32) -> U32:
+def wsm_unmask_byte(
+  +b: U32,
+  +k0: U32,
+  +k1: U32,
+  +k2: U32,
+  +k3: U32,
+  pos: U32
+) -> U32:
   match pos:
     case 0:
       U32.xor(b, k0)
@@ -1039,7 +1314,15 @@ def wsm_unmask_byte(+b: U32, +k0: U32, +k1: U32, +k2: U32, +k3: U32, pos: U32) -
 # cons-per-byte recursion was non-tail, so a payload past ~48 KB
 # overflowed the interp machine stack (the hazard x_rev_push's header
 # documents for the HTTP lanes).
-def wsm_unmask.go(bs: List<&2, U32>, +k0: U32, +k1: U32, +k2: U32, +k3: U32, pos: U32, acc: List<&2, U32>) -> List<&2, U32>:
+def wsm_unmask.go(
+  bs: List<&2, U32>,
+  +k0: U32,
+  +k1: U32,
+  +k2: U32,
+  +k3: U32,
+  pos: U32,
+  acc: List<&2, U32>
+) -> List<&2, U32>:
   match bs:
     case Nil{}:
       HTTP.x_cat(acc)
@@ -1056,7 +1339,14 @@ def wsm_unmask.go(bs: List<&2, U32>, +k0: U32, +k1: U32, +k2: U32, +k3: U32, pos
         case _:
           wsm_unmask.go(rest, k0, k1, k2, k3, 1, wsm_unmask_byte(b, k0, k1, k2, k3, 0) <> acc)
 
-def wsm_unmask(bs: List<&2, U32>, +k0: U32, +k1: U32, +k2: U32, +k3: U32, pos: U32) -> List<&2, U32>:
+def wsm_unmask(
+  bs: List<&2, U32>,
+  +k0: U32,
+  +k1: U32,
+  +k2: U32,
+  +k3: U32,
+  pos: U32
+) -> List<&2, U32>:
   wsm_unmask.go(bs, k0, k1, k2, k3, pos, Nil{})
 
 def wsm_is_ctrl(op: U32) -> Bool:
@@ -1087,7 +1377,13 @@ def wsm_is_op_ok(op: U32) -> Bool:
     case _:
       False{}
 
-def wsm_finish_frame(ok: Bool, code: U32, fin: Bool, op: U32, +payload: List<&2, U32>) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
+def wsm_finish_frame(
+  ok: Bool,
+  code: U32,
+  fin: Bool,
+  op: U32,
+  +payload: List<&2, U32>
+) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
   match ok:
     case True{}:
       Done{(fin, op, payload)}
@@ -1104,10 +1400,27 @@ def wsm_ctrl_ok.go(is_c: Bool, fin: Bool, +len: U32) -> Bool:
 def wsm_ctrl_ok(+op: U32, fin: Bool, +len: U32) -> Bool:
   wsm_ctrl_ok.go(wsm_is_ctrl(op), fin, len)
 
-def wsm_payload_ok(rsv_ok: Bool, +op: U32, fin: Bool, +len: U32, len_ok: Bool, cap_ok: Bool) -> Bool:
+def wsm_payload_ok(
+  rsv_ok: Bool,
+  +op: U32,
+  fin: Bool,
+  +len: U32,
+  len_ok: Bool,
+  cap_ok: Bool
+) -> Bool:
   Bool.and(rsv_ok, Bool.and(wsm_is_op_ok(op), Bool.and(wsm_ctrl_ok(op, fin, len), Bool.and(len_ok, cap_ok))))
 
-def wsm_frame_payload(+fin: Bool, rsv_ok: Bool, +op: U32, +len: U32, +k0: U32, +k1: U32, +k2: U32, +k3: U32, +rest: List<&2, U32>) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
+def wsm_frame_payload(
+  +fin: Bool,
+  rsv_ok: Bool,
+  +op: U32,
+  +len: U32,
+  +k0: U32,
+  +k1: U32,
+  +k2: U32,
+  +k3: U32,
+  +rest: List<&2, U32>
+) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
   +taken = HTTP.x_take32(len, rest)
   +len_ok = U32.is_eq(HTTP.x_len32(rest), len)
   +cap_ok = U32.is_le(len, wsm_max_payload())
@@ -1116,7 +1429,15 @@ def wsm_frame_payload(+fin: Bool, rsv_ok: Bool, +op: U32, +len: U32, +k0: U32, +
   +code = Bool.pick(U32, Bool.not(cap_ok), 413, 400)
   wsm_finish_frame(ok, code, fin, op, unmasked)
 
-def wsm_mask_keys(fin: Bool, rsv_ok: Bool, +op: U32, +len: U32, masked: Bool, rest: List<&2, U32>, unmasked_ok: Bool) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
+def wsm_mask_keys(
+  fin: Bool,
+  rsv_ok: Bool,
+  +op: U32,
+  +len: U32,
+  masked: Bool,
+  rest: List<&2, U32>,
+  unmasked_ok: Bool
+) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
   match masked:
     case True{}:
       match rest:
@@ -1143,22 +1464,63 @@ def wsm_mask_keys(fin: Bool, rsv_ok: Bool, +op: U32, +len: U32, masked: Bool, re
         case False{}:
           Fail{(400, "unmasked client frame")}
 
-def wsm_len64.go(fin: Bool, rsv_ok: Bool, +op: U32, masked: Bool, +lo: U32, rest: List<&2, U32>, is0: Bool, unmasked_ok: Bool) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
+def wsm_len64.go(
+  fin: Bool,
+  rsv_ok: Bool,
+  +op: U32,
+  masked: Bool,
+  +lo: U32,
+  rest: List<&2, U32>,
+  is0: Bool,
+  unmasked_ok: Bool
+) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
   match is0:
     case True{}:
       wsm_mask_keys(fin, rsv_ok, op, lo, masked, rest, unmasked_ok)
     case False{}:
       Fail{(413, "frame too large")}
 
-def wsm_len64(fin: Bool, rsv_ok: Bool, +op: U32, masked: Bool, +b0: U32, +b1: U32, +b2: U32, +b3: U32, +b4: U32, +b5: U32, +b6: U32, +b7: U32, rest: List<&2, U32>, unmasked_ok: Bool) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
+def wsm_len64(
+  fin: Bool,
+  rsv_ok: Bool,
+  +op: U32,
+  masked: Bool,
+  +b0: U32,
+  +b1: U32,
+  +b2: U32,
+  +b3: U32,
+  +b4: U32,
+  +b5: U32,
+  +b6: U32,
+  +b7: U32,
+  rest: List<&2, U32>,
+  unmasked_ok: Bool
+) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
   +hi = wsm_word_of4(b0, b1, b2, b3)
   +lo = wsm_word_of4(b4, b5, b6, b7)
   wsm_len64.go(fin, rsv_ok, op, masked, lo, rest, U32.is_zero(hi), unmasked_ok)
 
-def wsm_len16(fin: Bool, rsv_ok: Bool, +op: U32, masked: Bool, +b0: U32, +b1: U32, rest: List<&2, U32>, unmasked_ok: Bool) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
+def wsm_len16(
+  fin: Bool,
+  rsv_ok: Bool,
+  +op: U32,
+  masked: Bool,
+  +b0: U32,
+  +b1: U32,
+  rest: List<&2, U32>,
+  unmasked_ok: Bool
+) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
   wsm_mask_keys(fin, rsv_ok, op, (b0 * 256 + b1 : U32), masked, rest, unmasked_ok)
 
-def wsm_len7.go(fin: Bool, rsv_ok: Bool, +op: U32, masked: Bool, len7: U32, rest: List<&2, U32>, unmasked_ok: Bool) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
+def wsm_len7.go(
+  fin: Bool,
+  rsv_ok: Bool,
+  +op: U32,
+  masked: Bool,
+  len7: U32,
+  rest: List<&2, U32>,
+  unmasked_ok: Bool
+) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
   match len7:
     case 126:
       match rest:
@@ -1207,7 +1569,9 @@ def wsm_len7.go(fin: Bool, rsv_ok: Bool, +op: U32, masked: Bool, len7: U32, rest
     case _:
       wsm_mask_keys(fin, rsv_ok, op, len7, masked, rest, unmasked_ok)
 
-def wsm_read_frame(bs: List<&2, U32>) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
+def wsm_read_frame(
+  bs: List<&2, U32>
+) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
   match bs:
     case Nil{}:
       Fail{(400, "short frame")}
@@ -1222,7 +1586,9 @@ def wsm_read_frame(bs: List<&2, U32>) -> Result<&1, &1, U32 & String, Bool & U32
 # Same caps as wsm_read_frame (16MB, control rules); masked frames still
 # parse.
 
-def wsm_read_frame_unmasked(bs: List<&2, U32>) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
+def wsm_read_frame_unmasked(
+  bs: List<&2, U32>
+) -> Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>>:
   match bs:
     case Nil{}:
       Fail{(400, "short frame")}
@@ -1251,14 +1617,26 @@ def wsm_read_frame_unmasked(bs: List<&2, U32>) -> Result<&1, &1, U32 & String, B
 # End has no producer in this lane (a frame stream has no terminator);
 # the fill answers it fail-closed, like a bad header).
 
-def wsm_frame_need_done(ok: Bool, code: U32, +total: U32) -> Result<&1, &1, U32 & String, U32>:
+def wsm_frame_need_done(
+  ok: Bool,
+  code: U32,
+  +total: U32
+) -> Result<&1, &1, U32 & String, U32>:
   match ok:
     case True{}:
       Done{total}
     case False{}:
       Fail{(code, "bad frame")}
 
-def wsm_frame_need_len(fin: Bool, rsv_ok: Bool, op: U32, +masked: Bool, +len: U32, ext: U32, unmasked_ok: Bool) -> Result<&1, &1, U32 & String, U32>:
+def wsm_frame_need_len(
+  fin: Bool,
+  rsv_ok: Bool,
+  op: U32,
+  +masked: Bool,
+  +len: U32,
+  ext: U32,
+  unmasked_ok: Bool
+) -> Result<&1, &1, U32 & String, U32>:
   +mask_len = Bool.pick(U32, masked, 4, 0)
   +total = (2 + ext + mask_len + len : U32)
   +cap_ok = U32.is_le(len, wsm_max_payload())
@@ -1267,20 +1645,51 @@ def wsm_frame_need_len(fin: Bool, rsv_ok: Bool, op: U32, +masked: Bool, +len: U3
   +code = Bool.pick(U32, Bool.not(cap_ok), 413, 400)
   wsm_frame_need_done(ok, code, total)
 
-def wsm_frame_need_small(fin: Bool, rsv_ok: Bool, op: U32, masked: Bool, len: U32, unmasked_ok: Bool) -> Result<&1, &1, U32 & String, U32>:
+def wsm_frame_need_small(
+  fin: Bool,
+  rsv_ok: Bool,
+  op: U32,
+  masked: Bool,
+  len: U32,
+  unmasked_ok: Bool
+) -> Result<&1, &1, U32 & String, U32>:
   wsm_frame_need_len(fin, rsv_ok, op, masked, len, 0, unmasked_ok)
 
-def wsm_frame_need_med(fin: Bool, rsv_ok: Bool, op: U32, masked: Bool, b0: U32, b1: U32, unmasked_ok: Bool) -> Result<&1, &1, U32 & String, U32>:
+def wsm_frame_need_med(
+  fin: Bool,
+  rsv_ok: Bool,
+  op: U32,
+  masked: Bool,
+  b0: U32,
+  b1: U32,
+  unmasked_ok: Bool
+) -> Result<&1, &1, U32 & String, U32>:
   wsm_frame_need_len(fin, rsv_ok, op, masked, (b0 * 256 + b1 : U32), 2, unmasked_ok)
 
-def wsm_frame_need_big(fin: Bool, rsv_ok: Bool, op: U32, masked: Bool, lo: U32, is_hi0: Bool, unmasked_ok: Bool) -> Result<&1, &1, U32 & String, U32>:
+def wsm_frame_need_big(
+  fin: Bool,
+  rsv_ok: Bool,
+  op: U32,
+  masked: Bool,
+  lo: U32,
+  is_hi0: Bool,
+  unmasked_ok: Bool
+) -> Result<&1, &1, U32 & String, U32>:
   match is_hi0:
     case True{}:
       wsm_frame_need_len(fin, rsv_ok, op, masked, lo, 8, unmasked_ok)
     case False{}:
       Fail{(413, "frame too large")}
 
-def wsm_frame_need_ext(fin: Bool, rsv_ok: Bool, +op: U32, masked: Bool, len7: U32, rest: List<&2, U32>, unmasked_ok: Bool) -> Result<&1, &1, U32 & String, U32>:
+def wsm_frame_need_ext(
+  fin: Bool,
+  rsv_ok: Bool,
+  +op: U32,
+  masked: Bool,
+  len7: U32,
+  rest: List<&2, U32>,
+  unmasked_ok: Bool
+) -> Result<&1, &1, U32 & String, U32>:
   match len7:
     case 126:
       match rest:
@@ -1329,7 +1738,10 @@ def wsm_frame_need_ext(fin: Bool, rsv_ok: Bool, +op: U32, masked: Bool, len7: U3
     case _:
       wsm_frame_need_small(fin, rsv_ok, op, masked, len7, unmasked_ok)
 
-def wsm_frame_need_go(bs: List<&2, U32>, unmasked_ok: Bool) -> Result<&1, &1, U32 & String, U32>:
+def wsm_frame_need_go(
+  bs: List<&2, U32>,
+  unmasked_ok: Bool
+) -> Result<&1, &1, U32 & String, U32>:
   match bs:
     case Nil{}:
       Fail{(400, "short frame")}
@@ -1343,7 +1755,9 @@ def wsm_frame_need_go(bs: List<&2, U32>, unmasked_ok: Bool) -> Result<&1, &1, U3
 def wsm_frame_need(bs: List<&2, U32>) -> Result<&1, &1, U32 & String, U32>:
   wsm_frame_need_go(bs, False{})
 
-def wsm_frame_need_unmasked(bs: List<&2, U32>) -> Result<&1, &1, U32 & String, U32>:
+def wsm_frame_need_unmasked(
+  bs: List<&2, U32>
+) -> Result<&1, &1, U32 & String, U32>:
   wsm_frame_need_go(bs, True{})
 
 def wsm_frame_hdr.ext.go(len7: U32) -> U32:
@@ -1387,7 +1801,11 @@ def wsm_frame_hdr_go(hd: List<&2, U32>, have: U32) -> U32:
 # and hands the untouched tail back with it, and the pair rides into its
 # consumer as a PARAMETER (a computed pair cannot be scrutinized, E1; a
 # parameter can, E2), so x_cat is the only remaining pass.
-def wsm_frame_take.go(+bs: List<&2, U32>, +n: Nat, acc: List<&2, U32>) -> List<&2, U32> & List<&2, U32>:
+def wsm_frame_take.go(
+  +bs: List<&2, U32>,
+  +n: Nat,
+  acc: List<&2, U32>
+) -> List<&2, U32> & List<&2, U32>:
   match bs:
     case Nil{}:
       (acc, Nil{})
@@ -1398,7 +1816,10 @@ def wsm_frame_take.go(+bs: List<&2, U32>, +n: Nat, acc: List<&2, U32>) -> List<&
         case 1n+p:
           wsm_frame_take.go(t, p, h <> acc)
 
-def wsm_frame_take(+bs: List<&2, U32>, +total: U32) -> List<&2, U32> & List<&2, U32>:
+def wsm_frame_take(
+  +bs: List<&2, U32>,
+  +total: U32
+) -> List<&2, U32> & List<&2, U32>:
   wsm_frame_take.go(bs, U32.to_nat(total), Nil{})
 
 def wsm_frame_take.got(p: List<&2, U32> & List<&2, U32>) -> HTTP.UnitOut:
@@ -1406,7 +1827,12 @@ def wsm_frame_take.got(p: List<&2, U32> & List<&2, U32>) -> HTTP.UnitOut:
     case (acc, rest):
       HTTP.Got{HTTP.x_cat(acc), False{}, rest}
 
-def wsm_frame_got_go(+bs: List<&2, U32>, +total: U32, eq: Bool, +missing: U32) -> HTTP.UnitOut:
+def wsm_frame_got_go(
+  +bs: List<&2, U32>,
+  +total: U32,
+  eq: Bool,
+  +missing: U32
+) -> HTTP.UnitOut:
   match eq:
     case True{}:
       wsm_frame_take.got(wsm_frame_take(bs, total))
@@ -1417,14 +1843,21 @@ def wsm_frame_split_got(+bs: List<&2, U32>, +total: U32) -> HTTP.UnitOut:
   +got = HTTP.x_len_upto(total, bs)
   wsm_frame_got_go(bs, total, U32.is_eq(got, total), U32.sub(total, got))
 
-def wsm_frame_split_res(bs: List<&2, U32>, need: Result<&1, &1, U32 & String, U32>) -> HTTP.UnitOut:
+def wsm_frame_split_res(
+  bs: List<&2, U32>,
+  need: Result<&1, &1, U32 & String, U32>
+) -> HTTP.UnitOut:
   match need:
     case Fail{(c, e)}:
       HTTP.Bad{c, e}
     case Done{total}:
       wsm_frame_split_got(bs, total)
 
-def wsm_frame_split_hd(+bs: List<&2, U32>, unmasked_ok: Bool, missing: U32) -> HTTP.UnitOut:
+def wsm_frame_split_hd(
+  +bs: List<&2, U32>,
+  unmasked_ok: Bool,
+  missing: U32
+) -> HTTP.UnitOut:
   match missing:
     case 0:
       wsm_frame_split_res(bs, wsm_frame_need_go(bs, unmasked_ok))
@@ -1443,16 +1876,38 @@ def wsm_frame_split_unmasked(bs: List<&2, U32>) -> HTTP.UnitOut:
 def wsm_show_b0(fin: Bool, +op: U32) -> U32:
   (Bool.pick(U32, fin, 128, 0) + op : U32)
 
-def wsm_show_small(fin: Bool, +op: U32, +len: U32, +payload: List<&2, U32>) -> List<&2, U32>:
+def wsm_show_small(
+  fin: Bool,
+  +op: U32,
+  +len: U32,
+  +payload: List<&2, U32>
+) -> List<&2, U32>:
   List.append(&2, U32, [wsm_show_b0(fin, op), len], payload)
 
-def wsm_show_med(fin: Bool, +op: U32, +len: U32, +payload: List<&2, U32>) -> List<&2, U32>:
+def wsm_show_med(
+  fin: Bool,
+  +op: U32,
+  +len: U32,
+  +payload: List<&2, U32>
+) -> List<&2, U32>:
   List.append(&2, U32, [wsm_show_b0(fin, op), 126, U32.div(len, 256), U32.mod(len, 256)], payload)
 
-def wsm_show_big(fin: Bool, +op: U32, +len: U32, +payload: List<&2, U32>) -> List<&2, U32>:
+def wsm_show_big(
+  fin: Bool,
+  +op: U32,
+  +len: U32,
+  +payload: List<&2, U32>
+) -> List<&2, U32>:
   List.append(&2, U32, List.append(&2, U32, [wsm_show_b0(fin, op), 127, 0, 0, 0, 0], HTTP.x_be32(len)), payload)
 
-def wsm_show_head.go(fin: Bool, +op: U32, +len: U32, +payload: List<&2, U32>, is_small: Bool, is_med: Bool) -> List<&2, U32>:
+def wsm_show_head.go(
+  fin: Bool,
+  +op: U32,
+  +len: U32,
+  +payload: List<&2, U32>,
+  is_small: Bool,
+  is_med: Bool
+) -> List<&2, U32>:
   match is_small is_med:
     case True{} True{}:
       wsm_show_small(fin, op, len, payload)
@@ -1463,29 +1918,78 @@ def wsm_show_head.go(fin: Bool, +op: U32, +len: U32, +payload: List<&2, U32>, is
     case False{} False{}:
       wsm_show_big(fin, op, len, payload)
 
-def wsm_show_go(ok: Bool, code: U32, fin: Bool, +op: U32, +payload: List<&2, U32>, +len: U32) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def wsm_show_go(
+  ok: Bool,
+  code: U32,
+  fin: Bool,
+  +op: U32,
+  +payload: List<&2, U32>,
+  +len: U32
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   match ok:
     case True{}:
       Done{wsm_show_head.go(fin, op, len, payload, U32.is_le(len, 125), U32.is_le(len, 65535))}
     case False{}:
       Fail{(code, "bad show")}
 
-def wsm_show_frame(+fin: Bool, +op: U32, +payload: List<&2, U32>) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def wsm_show_frame(
+  +fin: Bool,
+  +op: U32,
+  +payload: List<&2, U32>
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   +len = HTTP.x_len32(payload)
   +ok = Bool.and(wsm_is_op_ok(op), Bool.and(wsm_ctrl_ok(op, fin, len), U32.is_le(len, wsm_max_payload())))
   +code = Bool.pick(U32, Bool.not(U32.is_le(len, wsm_max_payload())), 413, 400)
   wsm_show_go(ok, code, fin, op, payload, len)
 
-def wsm_show_masked_small(+fin: Bool, +op: U32, +len: U32, +masked: List<&2, U32>, +k0: U32, +k1: U32, +k2: U32, +k3: U32) -> List<&2, U32>:
+def wsm_show_masked_small(
+  +fin: Bool,
+  +op: U32,
+  +len: U32,
+  +masked: List<&2, U32>,
+  +k0: U32,
+  +k1: U32,
+  +k2: U32,
+  +k3: U32
+) -> List<&2, U32>:
   List.append(&2, U32, [wsm_show_b0(fin, op), (len + 128 : U32), k0, k1, k2, k3], masked)
 
-def wsm_show_masked_med(+fin: Bool, +op: U32, +len: U32, +masked: List<&2, U32>, +k0: U32, +k1: U32, +k2: U32, +k3: U32) -> List<&2, U32>:
+def wsm_show_masked_med(
+  +fin: Bool,
+  +op: U32,
+  +len: U32,
+  +masked: List<&2, U32>,
+  +k0: U32,
+  +k1: U32,
+  +k2: U32,
+  +k3: U32
+) -> List<&2, U32>:
   List.append(&2, U32, [wsm_show_b0(fin, op), 254, U32.div(len, 256), U32.mod(len, 256), k0, k1, k2, k3], masked)
 
-def wsm_show_masked_big(+fin: Bool, +op: U32, +len: U32, +masked: List<&2, U32>, +k0: U32, +k1: U32, +k2: U32, +k3: U32) -> List<&2, U32>:
+def wsm_show_masked_big(
+  +fin: Bool,
+  +op: U32,
+  +len: U32,
+  +masked: List<&2, U32>,
+  +k0: U32,
+  +k1: U32,
+  +k2: U32,
+  +k3: U32
+) -> List<&2, U32>:
   List.append(&2, U32, List.append(&2, U32, List.append(&2, U32, [wsm_show_b0(fin, op), 255, 0, 0, 0, 0], HTTP.x_be32(len)), [k0, k1, k2, k3]), masked)
 
-def wsm_show_masked_head.go(fin: Bool, +op: U32, +len: U32, +masked: List<&2, U32>, +k0: U32, +k1: U32, +k2: U32, +k3: U32, is_small: Bool, is_med: Bool) -> List<&2, U32>:
+def wsm_show_masked_head.go(
+  fin: Bool,
+  +op: U32,
+  +len: U32,
+  +masked: List<&2, U32>,
+  +k0: U32,
+  +k1: U32,
+  +k2: U32,
+  +k3: U32,
+  is_small: Bool,
+  is_med: Bool
+) -> List<&2, U32>:
   match is_small is_med:
     case True{} True{}:
       wsm_show_masked_small(fin, op, len, masked, k0, k1, k2, k3)
@@ -1496,7 +2000,16 @@ def wsm_show_masked_head.go(fin: Bool, +op: U32, +len: U32, +masked: List<&2, U3
     case False{} False{}:
       wsm_show_masked_big(fin, op, len, masked, k0, k1, k2, k3)
 
-def wsm_show_masked.go(fin: Bool, +op: U32, +payload: List<&2, U32>, +k0: U32, +k1: U32, +k2: U32, +k3: U32, ok: Bool) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def wsm_show_masked.go(
+  fin: Bool,
+  +op: U32,
+  +payload: List<&2, U32>,
+  +k0: U32,
+  +k1: U32,
+  +k2: U32,
+  +k3: U32,
+  ok: Bool
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   match ok:
     case True{}:
       +len = HTTP.x_len32(payload)
@@ -1504,12 +2017,22 @@ def wsm_show_masked.go(fin: Bool, +op: U32, +payload: List<&2, U32>, +k0: U32, +
     case False{}:
       Fail{(400, "bad masked")}
 
-def wsm_show_masked(+fin: Bool, +op: U32, +payload: List<&2, U32>, +k0: U32, +k1: U32, +k2: U32, +k3: U32) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def wsm_show_masked(
+  +fin: Bool,
+  +op: U32,
+  +payload: List<&2, U32>,
+  +k0: U32,
+  +k1: U32,
+  +k2: U32,
+  +k3: U32
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   +len = HTTP.x_len32(payload)
   wsm_show_masked.go(fin, op, payload, k0, k1, k2, k3, Bool.and(wsm_is_op_ok(op), Bool.and(wsm_ctrl_ok(op, fin, len), U32.is_le(len, wsm_max_payload()))))
 
-def wsm_mask_key.go(a: Result<&1, &1, U32 & String, U32>, b: Result<&1, &1, U32 & String, U32>) ->
-  WSMask:
+def wsm_mask_key.go(
+  a: Result<&1, &1, U32 & String, U32>,
+  b: Result<&1, &1, U32 & String, U32>
+) -> WSMask:
   match a b:
     case Done{+hi} Done{+lo}:
       WSMask{U32.and(hi, 255), U32.and(U32.shrn(hi, 8n), 255), U32.and(U32.shrn(hi, 16n), 255), U32.and(lo, 255)}
@@ -1522,14 +2045,21 @@ def wsm_mask_key() -> IO(WSMask):
     b : Result<&1, &1, U32 & String, U32> <- IO.random_u32()
     IO.pure(WSMask, wsm_mask_key.go(a, b))
 
-def wsm_show_masked_key(+fin: Bool, +op: U32, +payload: List<&2, U32>, +key: WSMask) ->
-  Result<&1, &1, U32 & String, List<&2, U32>>:
+def wsm_show_masked_key(
+  +fin: Bool,
+  +op: U32,
+  +payload: List<&2, U32>,
+  +key: WSMask
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   match key:
     case WSMask{k0, k1, k2, k3}:
       wsm_show_masked(fin, op, payload, k0, k1, k2, k3)
 
-def wsm_show_masked_random(+fin: Bool, +op: U32, +payload: List<&2, U32>) ->
-  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+def wsm_show_masked_random(
+  +fin: Bool,
+  +op: U32,
+  +payload: List<&2, U32>
+) -> IO(Result<&1, &1, U32 & String, List<&2, U32>>):
   do IO<Result<&1, &1, U32 & String, List<&2, U32>>>:
     +key : WSMask <- wsm_mask_key()
     IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, wsm_show_masked_key(fin, op, payload, key))
@@ -1546,7 +2076,10 @@ def wsm_out_bytes(out: WSOut) -> Result<&1, &1, U32 & String, List<&2, U32>>:
     case OutRaw{bs}:
       Done{bs}
 
-def wsm_client_out_bytes(out: WSOut, +key: WSMask) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def wsm_client_out_bytes(
+  out: WSOut,
+  +key: WSMask
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   match out:
     case OutMsg{msg}:
       +mm = msg
@@ -1558,13 +2091,19 @@ def wsm_client_out_bytes(out: WSOut, +key: WSMask) -> Result<&1, &1, U32 & Strin
     case OutRaw{bs}:
       Done{bs}
 
-def wsm_client_out_bytes_random(out: WSOut) ->
-  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+def wsm_client_out_bytes_random(
+  out: WSOut
+) -> IO(Result<&1, &1, U32 & String, List<&2, U32>>):
   do IO<Result<&1, &1, U32 & String, List<&2, U32>>>:
     +key : WSMask <- wsm_mask_key()
     IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>, wsm_client_out_bytes(out, key))
 
-def wsm_recv_pick(msg_res: Result<&1, &1, U32 & String, WSMessage>, fin: Bool, +op: U32, +pay: List<&2, U32>) -> WSIn:
+def wsm_recv_pick(
+  msg_res: Result<&1, &1, U32 & String, WSMessage>,
+  fin: Bool,
+  +op: U32,
+  +pay: List<&2, U32>
+) -> WSIn:
   match msg_res:
     case Done{msg}:
       InMsg{msg}
@@ -1615,8 +2154,10 @@ def wsm_echo_op(fin: Bool, op: U32) -> U32:
 # (client side reads server frames).
 # ---------------------------------------------------------------------
 
-def wsm_send_bytes(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), m: Socket & Result<&1, &1, U32 & String, List<&2, U32>>) ->
-  IO(Socket & Result<&1, &1, U32 & String, Unit>):
+def wsm_send_bytes(
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  m: Socket & Result<&1, &1, U32 & String, List<&2, U32>>
+) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
   (s, r) = m
   match r:
     case Fail{e}:
@@ -1624,8 +2165,12 @@ def wsm_send_bytes(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, 
     case Done{bs}:
       send(s, bs)
 
-def wsm_send_open(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), +is_client: Bool, s: Socket, out: WSOut) ->
-  IO(Socket & Result<&1, &1, U32 & String, Unit>):
+def wsm_send_open(
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  +is_client: Bool,
+  s: Socket,
+  out: WSOut
+) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
   match is_client:
     case True{}:
       do IO<Socket & Result<&1, &1, U32 & String, Unit>>:
@@ -1655,7 +2200,9 @@ def wsm_ship_sock(m: Socket & Result<&1, &1, U32 & String, Unit>) -> Socket:
 
 # send-and-close, the shape ws.send_bytes had: hand it the framed bytes
 # (Done/Fail from a builder) and it ships them and drops the socket.
-def wsm_ship_plain(m: Socket & Result<&1, &1, U32 & String, List<&2, U32>>) -> IO(Unit):
+def wsm_ship_plain(
+  m: Socket & Result<&1, &1, U32 & String, List<&2, U32>>
+) -> IO(Unit):
   (s, r) = m
   match r:
     case Fail{e}:
@@ -1665,7 +2212,9 @@ def wsm_ship_plain(m: Socket & Result<&1, &1, U32 & String, List<&2, U32>>) -> I
         sent : Socket & Result<&1, &1, U32 & String, Unit> <- TCPB.send_bytes(s, bs)
         Socket.close(wsm_ship_sock(sent))
 
-def wsm_ship_tls(m: Socket & Result<&1, &1, U32 & String, List<&2, U32>>) -> IO(Unit):
+def wsm_ship_tls(
+  m: Socket & Result<&1, &1, U32 & String, List<&2, U32>>
+) -> IO(Unit):
   (s, r) = m
   match r:
     case Fail{e}:
@@ -1677,39 +2226,67 @@ def wsm_ship_tls(m: Socket & Result<&1, &1, U32 & String, List<&2, U32>>) -> IO(
 
 # Masked client sends (RFC 6455 section 5.3: the key comes from the host
 # entropy pool, never a constant).
-def send_msg_plain(s: Socket, +msg: WSMessage) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
+def send_msg_plain(
+  s: Socket,
+  +msg: WSMessage
+) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
   wsm_send_open(~TCPB.send_bytes, True{}, s, OutMsg{msg})
 
-def send_op_plain(s: Socket, +op: U32, +pay: List<&2, U32>) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
+def send_op_plain(
+  s: Socket,
+  +op: U32,
+  +pay: List<&2, U32>
+) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
   wsm_send_open(~TCPB.send_bytes, True{}, s, OutOp{op, pay})
 
-def send_msg_tls(s: Socket, +msg: WSMessage) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
+def send_msg_tls(
+  s: Socket,
+  +msg: WSMessage
+) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
   wsm_send_open(~TLS.tls_send_bytes, True{}, s, OutMsg{msg})
 
-def send_op_tls(s: Socket, +op: U32, +pay: List<&2, U32>) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
+def send_op_tls(
+  s: Socket,
+  +op: U32,
+  +pay: List<&2, U32>
+) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
   wsm_send_open(~TLS.tls_send_bytes, True{}, s, OutOp{op, pay})
 
 # Unmasked "open" sends (server side of a session): the socket stays
 # open, the loop owns the close. Same one-line shape as send_msg_plain /
 # send_op_plain above, with is_client=False instead of a flag.
-def send_open_op_plain(s: Socket, +op: U32, +pay: List<&2, U32>) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
+def send_open_op_plain(
+  s: Socket,
+  +op: U32,
+  +pay: List<&2, U32>
+) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
   wsm_send_open(~TCPB.send_bytes, False{}, s, OutOp{op, pay})
 
-def send_open_msg_plain(s: Socket, +msg: WSMessage) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
+def send_open_msg_plain(
+  s: Socket,
+  +msg: WSMessage
+) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
   wsm_send_open(~TCPB.send_bytes, False{}, s, OutMsg{msg})
 
 # Ship a framed-bytes result (Done/Fail from a builder) verbatim, socket
 # open — the shape the retired send_open_bytes had.
-def send_open_bytes_plain(m: Socket & Result<&1, &1, U32 & String, List<&2, U32>>) ->
-  IO(Socket & Result<&1, &1, U32 & String, Unit>):
+def send_open_bytes_plain(
+  m: Socket & Result<&1, &1, U32 & String, List<&2, U32>>
+) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
   wsm_send_bytes(~TCPB.send_bytes, m)
 
-def wsm_split_fail(s: Socket, +code: U32, +msg: String) ->
-  IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & List<&2, U32>>):
+def wsm_split_fail(
+  s: Socket,
+  +code: U32,
+  +msg: String
+) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & List<&2, U32>>):
   IO.pure(Socket & Result<&1, &1, U32 & String, List<&2, U32> & List<&2, U32>>, (s, Fail{(code, msg)}))
 
-def wsm_split_got(s: Socket, +frame: List<&2, U32>, +rest: List<&2, U32>) ->
-  IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & List<&2, U32>>):
+def wsm_split_got(
+  s: Socket,
+  +frame: List<&2, U32>,
+  +rest: List<&2, U32>
+) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & List<&2, U32>>):
   IO.pure(Socket & Result<&1, &1, U32 & String, List<&2, U32> & List<&2, U32>>, (s, Done{(frame, rest)}))
 
 def wsm_do_split(+buf: List<&2, U32>, unmasked_ok: Bool) -> HTTP.UnitOut:
@@ -1740,8 +2317,15 @@ def wsm_do_split(+buf: List<&2, U32>, unmasked_ok: Bool) -> HTTP.UnitOut:
 # still missing, so the completion test is a match on a U32 param instead
 # of a re-walk of the buffer.
 @unsafe
-def wsm_fill(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), st: U32, m: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +chunks: List<&2, List<&2, U32>>, +need: U32, +unmasked_ok: Bool, +sp: HTTP.UnitOut) ->
-  IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & List<&2, U32>>):
+def wsm_fill(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  st: U32,
+  m: Socket & Result<&1, &1, U32 & String, List<&2, U32>>,
+  +chunks: List<&2, List<&2, U32>>,
+  +need: U32,
+  +unmasked_ok: Bool,
+  +sp: HTTP.UnitOut
+) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & List<&2, U32>>):
   match st:
     case 0:
       # Completion test on the missing-byte counter: zero flattens the
@@ -1790,15 +2374,21 @@ def wsm_fill(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, Li
       (s4, r4) = m
       wsm_split_fail(s4, 400, "bad state")
 
-def wsm_split_more(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), s: Socket, +buf: List<&2, U32>, +unmasked_ok: Bool) ->
-  IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & List<&2, U32>>):
+def wsm_split_more(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  s: Socket,
+  +buf: List<&2, U32>,
+  +unmasked_ok: Bool
+) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & List<&2, U32>>):
   wsm_fill(~recv, 2, (s, Done{Nil{}}), Nil{}, 0, unmasked_ok, wsm_do_split(buf, unmasked_ok))
 
 # One framed frame into the wire triple (fin & op & payload) plus the
 # rest past it.
 
-def wsm_recv_frame_got(m: Socket & Result<&1, &1, U32 & String, List<&2, U32> & List<&2, U32>>, unmasked_ok: Bool) ->
-  IO(Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32>):
+def wsm_recv_frame_got(
+  m: Socket & Result<&1, &1, U32 & String, List<&2, U32> & List<&2, U32>>,
+  unmasked_ok: Bool
+) -> IO(Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32>):
   (s, r) = m
   match r:
     case Fail{e}:
@@ -1811,14 +2401,19 @@ def wsm_recv_frame_got(m: Socket & Result<&1, &1, U32 & String, List<&2, U32> & 
         case False{}:
           IO.pure(Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32>, (s, wsm_read_frame(frame), rest))
 
-def wsm_recv_frame(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), s: Socket, +buf: List<&2, U32>, +unmasked_ok: Bool) ->
-  IO(Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32>):
+def wsm_recv_frame(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  s: Socket,
+  +buf: List<&2, U32>,
+  +unmasked_ok: Bool
+) -> IO(Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32>):
   do IO<Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32>>:
     m : Socket & Result<&1, &1, U32 & String, List<&2, U32> & List<&2, U32>> <- wsm_split_more(~recv, s, buf, unmasked_ok)
     wsm_recv_frame_got(m, unmasked_ok)
 
-def wsm_recv_in_got(m: Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32>) ->
-  IO(Socket & Result<&1, &1, U32 & String, WSIn> & List<&2, U32>):
+def wsm_recv_in_got(
+  m: Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32>
+) -> IO(Socket & Result<&1, &1, U32 & String, WSIn> & List<&2, U32>):
   (s, r, rest) = m
   match r:
     case Fail{e}:
@@ -1827,8 +2422,12 @@ def wsm_recv_in_got(m: Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&
       (fin, op, pay) = t
       IO.pure(Socket & Result<&1, &1, U32 & String, WSIn> & List<&2, U32>, (s, Done{wsm_recv_in_of(fin, op, pay)}, rest))
 
-def wsm_recv_in(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), s: Socket, +buf: List<&2, U32>, +unmasked_ok: Bool) ->
-  IO(Socket & Result<&1, &1, U32 & String, WSIn> & List<&2, U32>):
+def wsm_recv_in(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  s: Socket,
+  +buf: List<&2, U32>,
+  +unmasked_ok: Bool
+) -> IO(Socket & Result<&1, &1, U32 & String, WSIn> & List<&2, U32>):
   do IO<Socket & Result<&1, &1, U32 & String, WSIn> & List<&2, U32>>:
     m : Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32> <- wsm_recv_frame(~recv, s, buf, unmasked_ok)
     wsm_recv_in_got(m)
@@ -1837,16 +2436,20 @@ def wsm_recv_in(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String,
 # is a Fail (400) instead of an InOp, which is what the retired
 # recv_msg_* framed defs answered. wsm_msg_of_frame owns the rule. The
 # Result gets its own def: Bend refuses a match on a computed scrutinee.
-def wsm_recv_msg_done(s: Socket, p: Result<&1, &1, U32 & String, WSMessage>, rest: List<&2, U32>) ->
-  IO(Socket & Result<&1, &1, U32 & String, WSMessage> & List<&2, U32>):
+def wsm_recv_msg_done(
+  s: Socket,
+  p: Result<&1, &1, U32 & String, WSMessage>,
+  rest: List<&2, U32>
+) -> IO(Socket & Result<&1, &1, U32 & String, WSMessage> & List<&2, U32>):
   match p:
     case Fail{e}:
       IO.pure(Socket & Result<&1, &1, U32 & String, WSMessage> & List<&2, U32>, (s, Fail{e}, []))
     case Done{msg}:
       IO.pure(Socket & Result<&1, &1, U32 & String, WSMessage> & List<&2, U32>, (s, Done{msg}, rest))
 
-def wsm_recv_msg_got(m: Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32>) ->
-  IO(Socket & Result<&1, &1, U32 & String, WSMessage> & List<&2, U32>):
+def wsm_recv_msg_got(
+  m: Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32>
+) -> IO(Socket & Result<&1, &1, U32 & String, WSMessage> & List<&2, U32>):
   (s, r, rest) = m
   match r:
     case Fail{e}:
@@ -1855,8 +2458,12 @@ def wsm_recv_msg_got(m: Socket & Result<&1, &1, U32 & String, Bool & U32 & List<
       (fin, op, pay) = t
       wsm_recv_msg_done(s, wsm_msg_of_frame(fin, op, pay), rest)
 
-def wsm_recv_msg(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), s: Socket, +buf: List<&2, U32>, +unmasked_ok: Bool) ->
-  IO(Socket & Result<&1, &1, U32 & String, WSMessage> & List<&2, U32>):
+def wsm_recv_msg(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  s: Socket,
+  +buf: List<&2, U32>,
+  +unmasked_ok: Bool
+) -> IO(Socket & Result<&1, &1, U32 & String, WSMessage> & List<&2, U32>):
   do IO<Socket & Result<&1, &1, U32 & String, WSMessage> & List<&2, U32>>:
     m : Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32> <- wsm_recv_frame(~recv, s, buf, unmasked_ok)
     wsm_recv_msg_got(m)
@@ -1867,28 +2474,42 @@ def wsm_recv_msg(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String
 # wsm_recv_msg; the _plain suffix is the lane, like send_msg_plain.
 # unmasked_ok=True means the peer is the client (server frames ride
 # unmasked), False means the masked side.
-def recv_op_framed_plain(s: Socket, buf: List<&2, U32>) ->
-  IO(Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32>):
+def recv_op_framed_plain(
+  s: Socket,
+  buf: List<&2, U32>
+) -> IO(Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32>):
   wsm_recv_frame(~TCPB.recv_bytes, s, buf, False{})
 
-def recv_op_client_framed_plain(s: Socket, buf: List<&2, U32>) ->
-  IO(Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32>):
+def recv_op_client_framed_plain(
+  s: Socket,
+  buf: List<&2, U32>
+) -> IO(Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32>):
   wsm_recv_frame(~TCPB.recv_bytes, s, buf, True{})
 
-def recv_msg_framed_plain(s: Socket, buf: List<&2, U32>) ->
-  IO(Socket & Result<&1, &1, U32 & String, WSMessage> & List<&2, U32>):
+def recv_msg_framed_plain(
+  s: Socket,
+  buf: List<&2, U32>
+) -> IO(Socket & Result<&1, &1, U32 & String, WSMessage> & List<&2, U32>):
   wsm_recv_msg(~TCPB.recv_bytes, s, buf, False{})
 
-def recv_msg_client_framed_plain(s: Socket, buf: List<&2, U32>) ->
-  IO(Socket & Result<&1, &1, U32 & String, WSMessage> & List<&2, U32>):
+def recv_msg_client_framed_plain(
+  s: Socket,
+  buf: List<&2, U32>
+) -> IO(Socket & Result<&1, &1, U32 & String, WSMessage> & List<&2, U32>):
   wsm_recv_msg(~TCPB.recv_bytes, s, buf, True{})
 
 # Raw byte read, the shape the retired recv_bytes had (8192 like the lane).
-def recv_bytes_plain(s: Socket) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
+def recv_bytes_plain(
+  s: Socket
+) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   TCPB.recv_bytes(s, 8192)
 
-def wsm_recv_after(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), m: Socket & Result<&1, &1, U32 & String, Unit>, +buf: List<&2, U32>, +is_client: Bool) ->
-  IO(Socket & Result<&1, &1, U32 & String, WSIn> & List<&2, U32>):
+def wsm_recv_after(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  m: Socket & Result<&1, &1, U32 & String, Unit>,
+  +buf: List<&2, U32>,
+  +is_client: Bool
+) -> IO(Socket & Result<&1, &1, U32 & String, WSIn> & List<&2, U32>):
   (s, r) = m
   match r:
     case Fail{e}:
@@ -1904,12 +2525,21 @@ def wsm_recv_after(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & Stri
 # answered and shut, 413 answered with close 1009, anything else
 # fail-closed. shut tracks a handler-initiated close (out op 8).
 
-def wsm_close_snd(~close: Socket -> IO(Unit), m: Socket & Result<&1, &1, U32 & String, Unit>) ->
-  IO(Unit):
+def wsm_close_snd(
+  ~close: Socket -> IO(Unit),
+  m: Socket & Result<&1, &1, U32 & String, Unit>
+) -> IO(Unit):
   (s, r) = m
   close(s)
 
-def wsm_loop_fail(~close: Socket -> IO(Unit), ~H: WSEv -> IO(WSOut), is_client: Bool, s: Socket, +code: U32, +msg: String) -> IO(Unit):
+def wsm_loop_fail(
+  ~close: Socket -> IO(Unit),
+  ~H: WSEv -> IO(WSOut),
+  is_client: Bool,
+  s: Socket,
+  +code: U32,
+  +msg: String
+) -> IO(Unit):
   match is_client:
     case True{}:
       do IO<Unit>:
@@ -1919,8 +2549,19 @@ def wsm_loop_fail(~close: Socket -> IO(Unit), ~H: WSEv -> IO(WSOut), is_client: 
       close(s)
 
 @unsafe
-def wsm_loop(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: WSEv -> IO(WSOut), +is_client: Bool, st: U32, mf: Socket & Result<&1, &1, U32 & String, WSIn> & List<&2, U32>, step: WsStep, +buf: List<&2, U32>, acc: MsgAcc, shut: Bool) ->
-  IO(Unit):
+def wsm_loop(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  ~close: Socket -> IO(Unit),
+  ~H: WSEv -> IO(WSOut),
+  +is_client: Bool,
+  st: U32,
+  mf: Socket & Result<&1, &1, U32 & String, WSIn> & List<&2, U32>,
+  step: WsStep,
+  +buf: List<&2, U32>,
+  acc: MsgAcc,
+  shut: Bool
+) -> IO(Unit):
   match st:
     case 1:
       (s, r, rest) = mf
@@ -2006,7 +2647,15 @@ def wsm_loop(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, Li
 # the handshake's rest as the first buffer (a frame that arrived with
 # the 101 is read, never re-asked from the socket).
 
-def wsm_session_open(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: WSEv -> IO(WSOut), +is_client: Bool, sock: Socket, +rest: List<&2, U32>) -> IO(Unit):
+def wsm_session_open(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  ~close: Socket -> IO(Unit),
+  ~H: WSEv -> IO(WSOut),
+  +is_client: Bool,
+  sock: Socket,
+  +rest: List<&2, U32>
+) -> IO(Unit):
   do IO<Unit>:
     out : WSOut <- H(EvOpen{})
     m2 : Socket & Result<&1, &1, U32 & String, Unit> <- wsm_send_open(~send, is_client, sock, out)
@@ -2018,7 +2667,10 @@ def wsm_session_open(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & St
 # or 400 (the lane rejoins/closes normally). The session loop never
 # sees a bad handshake.
 
-def wsm_srv_h.go(+m: String, vr: Result<&1, &1, U32 & String, String>) -> HTTP1.H1Resp:
+def wsm_srv_h.go(
+  +m: String,
+  vr: Result<&1, &1, U32 & String, String>
+) -> HTTP1.H1Resp:
   match vr:
     case Fail{e}:
       HTTP1.H1Resp{400, Nil{}, HTTP.body_flat(Nil{})}
@@ -2037,7 +2689,10 @@ def wsm_srv_h_sub.pick(+key: String, picked: Maybe<&2, String>) -> HTTP1.H1Resp:
     case Some{+p}:
       HTTP1.H1Resp{101, wsm_accept_hdrs_sub(wsm_accept_of(key), p), HTTP.body_flat(Nil{})}
 
-def wsm_srv_h_sub.go(+m: String, vr: Result<&1, &1, U32 & String, String & Maybe<&2, String>>) -> HTTP1.H1Resp:
+def wsm_srv_h_sub.go(
+  +m: String,
+  vr: Result<&1, &1, U32 & String, String & Maybe<&2, String>>
+) -> HTTP1.H1Resp:
   match vr:
     case Fail{e}:
       HTTP1.H1Resp{400, Nil{}, HTTP.body_flat(Nil{})}
@@ -2054,16 +2709,31 @@ def wsm_srv_h_sub(req: HTTP1.H1Req, +wanted: List<&2, String>) -> HTTP1.H1Resp:
 # masked-required like any server read), echo or pong it, close. Anything
 # else — fragments, pongs, bad frames — closes without answering partial.
 
-def wsm_echo_closed(~close: Socket -> IO(Unit), m: Socket & Result<&1, &1, U32 & String, Unit>) -> IO(Unit):
+def wsm_echo_closed(
+  ~close: Socket -> IO(Unit),
+  m: Socket & Result<&1, &1, U32 & String, Unit>
+) -> IO(Unit):
   (s, r) = m
   close(s)
 
-def wsm_echo_reply(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), s: Socket, framed: Result<&1, &1, U32 & String, List<&2, U32>>) -> IO(Unit):
+def wsm_echo_reply(
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  ~close: Socket -> IO(Unit),
+  s: Socket,
+  framed: Result<&1, &1, U32 & String, List<&2, U32>>
+) -> IO(Unit):
   do IO<Unit>:
     m : Socket & Result<&1, &1, U32 & String, Unit> <- wsm_send_bytes(~send, (s, framed))
     wsm_echo_closed(~close, m)
 
-def wsm_echo_act(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), s: Socket, act: U32, +op: U32, +pay: List<&2, U32>) -> IO(Unit):
+def wsm_echo_act(
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  ~close: Socket -> IO(Unit),
+  s: Socket,
+  act: U32,
+  +op: U32,
+  +pay: List<&2, U32>
+) -> IO(Unit):
   match act:
     case 1:
       wsm_echo_reply(~send, ~close, s, wsm_show_frame(True{}, op, pay))
@@ -2072,7 +2742,11 @@ def wsm_echo_act(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U3
     case _:
       close(s)
 
-def wsm_echo_frame(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), m: Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32>) -> IO(Unit):
+def wsm_echo_frame(
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  ~close: Socket -> IO(Unit),
+  m: Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32>
+) -> IO(Unit):
   (s, r, rest) = m
   match r:
     case Fail{e}:
@@ -2081,7 +2755,13 @@ def wsm_echo_frame(~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, 
       (fin, +op, pay) = t
       wsm_echo_act(~send, ~close, s, wsm_echo_op(fin, op), op, pay)
 
-def wsm_echo_one(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), sock: Socket, +rest: List<&2, U32>) -> IO(Unit):
+def wsm_echo_one(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  ~close: Socket -> IO(Unit),
+  sock: Socket,
+  +rest: List<&2, U32>
+) -> IO(Unit):
   do IO<Unit>:
     m : Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32> <- wsm_recv_frame(~recv, sock, rest, False{})
     wsm_echo_frame(~send, ~close, m)
@@ -2137,8 +2817,10 @@ def ws_serve(l: Listener) -> IO(Unit):
 # wsm_rewrap is the close-and-report twin of the old facade
 # h1_open.rewrap in the core types: the module lane answers HTTP.*, so
 # no conversion happens anywhere in this file anymore.
-def wsm_rewrap(~close: Socket -> IO(Unit), out: Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>>) ->
-  IO(Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>>):
+def wsm_rewrap(
+  ~close: Socket -> IO(Unit),
+  out: Socket & Result<&1, &1, U32 & String, HTTP1.H1Resp & List<&2, U32>>
+) -> IO(Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>>):
   (s, r) = out
   match r:
     case Fail{e}:
@@ -2150,14 +2832,25 @@ def wsm_rewrap(~close: Socket -> IO(Unit), out: Socket & Result<&1, &1, U32 & St
       IO.pure(Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>>, Done{(s, resp, rest)})
 
 @unsafe
-def server_on(~H: WSEv -> IO(WSOut), l: Listener, +cert: String, +key: String) -> IO(Unit):
+def server_on(
+  ~H: WSEv -> IO(WSOut),
+  l: Listener,
+  +cert: String,
+  +key: String
+) -> IO(Unit):
   do IO<Unit>:
     accepted : Listener & Result<&1, &1, U32 & String, Socket> <- TLS.tls_accept_http1(l, cert, key)
     l2 : Listener <- HTTP1.server.open.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~wsm_srv_h, sock => rest => wsm_session_open(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~H, False{}, sock, rest), accepted)
     server_on(~H, l2, cert, key)
 
 @unsafe
-def server_on_sub(~H: WSEv -> IO(WSOut), ~wanted: List<&2, String>, l: Listener, +cert: String, +key: String) -> IO(Unit):
+def server_on_sub(
+  ~H: WSEv -> IO(WSOut),
+  ~wanted: List<&2, String>,
+  l: Listener,
+  +cert: String,
+  +key: String
+) -> IO(Unit):
   do IO<Unit>:
     accepted : Listener & Result<&1, &1, U32 & String, Socket> <- TLS.tls_accept_http1(l, cert, key)
     l2 : Listener <- HTTP1.server.open.conn(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~req => wsm_srv_h_sub(req, wanted), sock => rest => wsm_session_open(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~H, False{}, sock, rest), accepted)
@@ -2171,7 +2864,11 @@ def server_on_plain(~H: WSEv -> IO(WSOut), l: Listener) -> IO(Unit):
     server_on_plain(~H, l2)
 
 @unsafe
-def server_on_sub_plain(~H: WSEv -> IO(WSOut), ~wanted: List<&2, String>, l: Listener) -> IO(Unit):
+def server_on_sub_plain(
+  ~H: WSEv -> IO(WSOut),
+  ~wanted: List<&2, String>,
+  l: Listener
+) -> IO(Unit):
   do IO<Unit>:
     accepted : Listener & Result<&1, &1, U32 & String, Socket> <- TCP.accept(l)
     l2 : Listener <- HTTP1.server.open.conn(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, ~req => wsm_srv_h_sub(req, wanted), sock => rest => wsm_session_open(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, ~H, False{}, sock, rest), accepted)
@@ -2185,7 +2882,15 @@ def server_on_sub_plain(~H: WSEv -> IO(WSOut), ~wanted: List<&2, String>, l: Lis
 # cleartext lane is always by name.
 # ---------------------------------------------------------------------
 
-def wsm_client_checked(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: WSEv -> IO(WSOut), sock: Socket, +rest: List<&2, U32>, ok: Bool) -> IO(Unit):
+def wsm_client_checked(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  ~close: Socket -> IO(Unit),
+  ~H: WSEv -> IO(WSOut),
+  sock: Socket,
+  +rest: List<&2, U32>,
+  ok: Bool
+) -> IO(Unit):
   match ok:
     case True{}:
       wsm_session_open(~recv, ~send, ~close, ~H, True{}, sock, rest)
@@ -2194,7 +2899,14 @@ def wsm_client_checked(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & 
         out : WSOut <- H(EvError{400, "bad handshake"})
         close(sock)
 
-def wsm_client_validated(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: WSEv -> IO(WSOut), r: Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>>, +key: String) -> IO(Unit):
+def wsm_client_validated(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  ~close: Socket -> IO(Unit),
+  ~H: WSEv -> IO(WSOut),
+  r: Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>>,
+  +key: String
+) -> IO(Unit):
   match r:
     case Fail{e}:
       (code, msg) = e
@@ -2207,7 +2919,16 @@ def wsm_client_validated(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 
         case HTTP1.H1Resp{status, headers, body}:
           wsm_client_checked(~recv, ~send, ~close, ~H, sock, rest, wsm_client_ok(status, headers, wsm_accept_of(key)))
 
-def wsm_client_checked_sub(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: WSEv -> IO(WSOut), sock: Socket, +rest: List<&2, U32>, +offered: List<&2, String>, ok: Bool) -> IO(Unit):
+def wsm_client_checked_sub(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  ~close: Socket -> IO(Unit),
+  ~H: WSEv -> IO(WSOut),
+  sock: Socket,
+  +rest: List<&2, U32>,
+  +offered: List<&2, String>,
+  ok: Bool
+) -> IO(Unit):
   match ok:
     case True{}:
       wsm_session_open(~recv, ~send, ~close, ~H, True{}, sock, rest)
@@ -2216,7 +2937,15 @@ def wsm_client_checked_sub(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U3
         out : WSOut <- H(EvError{400, "bad handshake"})
         close(sock)
 
-def wsm_client_validated_sub(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), ~H: WSEv -> IO(WSOut), r: Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>>, +key: String, +offered: List<&2, String>) -> IO(Unit):
+def wsm_client_validated_sub(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  ~close: Socket -> IO(Unit),
+  ~H: WSEv -> IO(WSOut),
+  r: Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>>,
+  +key: String,
+  +offered: List<&2, String>
+) -> IO(Unit):
   match r:
     case Fail{e}:
       (code, msg) = e
@@ -2232,7 +2961,14 @@ def wsm_client_validated_sub(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, 
 # The TLS session dial, the echo client's shape: dial, then the
 # module's open machine with the TLS templates, then the local twin of
 # the close-and-report rewrap. No facade, no conversion.
-def wsm_client_tls_sock(~H: WSEv -> IO(WSOut), sock: Socket, +host: String, port: U32, rr: HTTP.Request, +key: String) -> IO(Unit):
+def wsm_client_tls_sock(
+  ~H: WSEv -> IO(WSOut),
+  sock: Socket,
+  +host: String,
+  port: U32,
+  rr: HTTP.Request,
+  +key: String
+) -> IO(Unit):
   match rr:
     case HTTP.Request{method, path, headers, body}:
       do IO<Unit>:
@@ -2240,7 +2976,14 @@ def wsm_client_tls_sock(~H: WSEv -> IO(WSOut), sock: Socket, +host: String, port
         rw : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- wsm_rewrap(~TLS.tls_close, out)
         wsm_client_validated(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~H, rw, key)
 
-def wsm_client_tls_conn(~H: WSEv -> IO(WSOut), conn: Result<&1, &1, U32 & String, Socket>, +host: String, port: U32, rr: HTTP.Request, +key: String) -> IO(Unit):
+def wsm_client_tls_conn(
+  ~H: WSEv -> IO(WSOut),
+  conn: Result<&1, &1, U32 & String, Socket>,
+  +host: String,
+  port: U32,
+  rr: HTTP.Request,
+  +key: String
+) -> IO(Unit):
   match conn:
     case Fail{e}:
       (code, msg) = e
@@ -2250,7 +2993,14 @@ def wsm_client_tls_conn(~H: WSEv -> IO(WSOut), conn: Result<&1, &1, U32 & String
     case Done{sock}:
       wsm_client_tls_sock(~H, sock, host, port, rr, key)
 
-def wsm_client_tls(~H: WSEv -> IO(WSOut), verify: Bool, +host: String, +port: U32, +req: HTTP.Request, +key: String) -> IO(Unit):
+def wsm_client_tls(
+  ~H: WSEv -> IO(WSOut),
+  verify: Bool,
+  +host: String,
+  +port: U32,
+  +req: HTTP.Request,
+  +key: String
+) -> IO(Unit):
   match verify:
     case True{}:
       do IO<Unit>:
@@ -2261,7 +3011,15 @@ def wsm_client_tls(~H: WSEv -> IO(WSOut), verify: Bool, +host: String, +port: U3
         conn : Result<&1, &1, U32 & String, Socket> <- TLS.tls_connect_noalpn_insecure(host, port)
         wsm_client_tls_conn(~H, conn, host, port, req, key)
 
-def wsm_client_tls_sock_sub(~H: WSEv -> IO(WSOut), sock: Socket, +host: String, +port: U32, rr: HTTP.Request, +key: String, +offered: List<&2, String>) -> IO(Unit):
+def wsm_client_tls_sock_sub(
+  ~H: WSEv -> IO(WSOut),
+  sock: Socket,
+  +host: String,
+  +port: U32,
+  rr: HTTP.Request,
+  +key: String,
+  +offered: List<&2, String>
+) -> IO(Unit):
   match rr:
     case HTTP.Request{method, path, headers, body}:
       do IO<Unit>:
@@ -2269,7 +3027,15 @@ def wsm_client_tls_sock_sub(~H: WSEv -> IO(WSOut), sock: Socket, +host: String, 
         rw : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- wsm_rewrap(~TLS.tls_close, out)
         wsm_client_validated_sub(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, ~H, rw, key, offered)
 
-def wsm_client_tls_conn_sub(~H: WSEv -> IO(WSOut), conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, rr: HTTP.Request, +key: String, +offered: List<&2, String>) -> IO(Unit):
+def wsm_client_tls_conn_sub(
+  ~H: WSEv -> IO(WSOut),
+  conn: Result<&1, &1, U32 & String, Socket>,
+  +host: String,
+  +port: U32,
+  rr: HTTP.Request,
+  +key: String,
+  +offered: List<&2, String>
+) -> IO(Unit):
   match conn:
     case Fail{e}:
       (code, msg) = e
@@ -2279,7 +3045,15 @@ def wsm_client_tls_conn_sub(~H: WSEv -> IO(WSOut), conn: Result<&1, &1, U32 & St
     case Done{sock}:
       wsm_client_tls_sock_sub(~H, sock, host, port, rr, key, offered)
 
-def wsm_client_tls_sub(~H: WSEv -> IO(WSOut), verify: Bool, +host: String, +port: U32, +req: HTTP.Request, +key: String, +offered: List<&2, String>) -> IO(Unit):
+def wsm_client_tls_sub(
+  ~H: WSEv -> IO(WSOut),
+  verify: Bool,
+  +host: String,
+  +port: U32,
+  +req: HTTP.Request,
+  +key: String,
+  +offered: List<&2, String>
+) -> IO(Unit):
   match verify:
     case True{}:
       do IO<Unit>:
@@ -2290,7 +3064,14 @@ def wsm_client_tls_sub(~H: WSEv -> IO(WSOut), verify: Bool, +host: String, +port
         conn : Result<&1, &1, U32 & String, Socket> <- TLS.tls_connect_noalpn_insecure(host, port)
         wsm_client_tls_conn_sub(~H, conn, host, port, req, key, offered)
 
-def wsm_client_plain_sock(~H: WSEv -> IO(WSOut), sock: Socket, +host: String, port: U32, +req: HTTP.Request, +key: String) -> IO(Unit):
+def wsm_client_plain_sock(
+  ~H: WSEv -> IO(WSOut),
+  sock: Socket,
+  +host: String,
+  port: U32,
+  +req: HTTP.Request,
+  +key: String
+) -> IO(Unit):
   match req:
     case HTTP.Request{method, path, headers, body}:
       do IO<Unit>:
@@ -2298,7 +3079,14 @@ def wsm_client_plain_sock(~H: WSEv -> IO(WSOut), sock: Socket, +host: String, po
         rw : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- wsm_rewrap(~Socket.close, out)
         wsm_client_validated(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, ~H, rw, key)
 
-def wsm_client_plain_conn(~H: WSEv -> IO(WSOut), conn: Result<&1, &1, U32 & String, Socket>, +host: String, port: U32, +req: HTTP.Request, +key: String) -> IO(Unit):
+def wsm_client_plain_conn(
+  ~H: WSEv -> IO(WSOut),
+  conn: Result<&1, &1, U32 & String, Socket>,
+  +host: String,
+  port: U32,
+  +req: HTTP.Request,
+  +key: String
+) -> IO(Unit):
   match conn:
     case Fail{e}:
       (code, msg) = e
@@ -2308,12 +3096,26 @@ def wsm_client_plain_conn(~H: WSEv -> IO(WSOut), conn: Result<&1, &1, U32 & Stri
     case Done{sock}:
       wsm_client_plain_sock(~H, sock, host, port, req, key)
 
-def wsm_client_plain(~H: WSEv -> IO(WSOut), +host: String, +port: U32, +req: HTTP.Request, +key: String) -> IO(Unit):
+def wsm_client_plain(
+  ~H: WSEv -> IO(WSOut),
+  +host: String,
+  +port: U32,
+  +req: HTTP.Request,
+  +key: String
+) -> IO(Unit):
   do IO<Unit>:
     conn : Result<&1, &1, U32 & String, Socket> <- TCP.connect(host, port)
     wsm_client_plain_conn(~H, conn, host, port, req, key)
 
-def wsm_client_plain_sock_sub(~H: WSEv -> IO(WSOut), sock: Socket, +host: String, +port: U32, +req: HTTP.Request, +key: String, +offered: List<&2, String>) -> IO(Unit):
+def wsm_client_plain_sock_sub(
+  ~H: WSEv -> IO(WSOut),
+  sock: Socket,
+  +host: String,
+  +port: U32,
+  +req: HTTP.Request,
+  +key: String,
+  +offered: List<&2, String>
+) -> IO(Unit):
   match req:
     case HTTP.Request{method, path, headers, body}:
       do IO<Unit>:
@@ -2321,7 +3123,15 @@ def wsm_client_plain_sock_sub(~H: WSEv -> IO(WSOut), sock: Socket, +host: String
         rw : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- wsm_rewrap(~Socket.close, out)
         wsm_client_validated_sub(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, ~H, rw, key, offered)
 
-def wsm_client_plain_conn_sub(~H: WSEv -> IO(WSOut), conn: Result<&1, &1, U32 & String, Socket>, +host: String, +port: U32, +req: HTTP.Request, +key: String, +offered: List<&2, String>) -> IO(Unit):
+def wsm_client_plain_conn_sub(
+  ~H: WSEv -> IO(WSOut),
+  conn: Result<&1, &1, U32 & String, Socket>,
+  +host: String,
+  +port: U32,
+  +req: HTTP.Request,
+  +key: String,
+  +offered: List<&2, String>
+) -> IO(Unit):
   match conn:
     case Fail{e}:
       (code, msg) = e
@@ -2331,12 +3141,27 @@ def wsm_client_plain_conn_sub(~H: WSEv -> IO(WSOut), conn: Result<&1, &1, U32 & 
     case Done{sock}:
       wsm_client_plain_sock_sub(~H, sock, host, port, req, key, offered)
 
-def wsm_client_plain_sub(~H: WSEv -> IO(WSOut), +host: String, +port: U32, +req: HTTP.Request, +key: String, +offered: List<&2, String>) -> IO(Unit):
+def wsm_client_plain_sub(
+  ~H: WSEv -> IO(WSOut),
+  +host: String,
+  +port: U32,
+  +req: HTTP.Request,
+  +key: String,
+  +offered: List<&2, String>
+) -> IO(Unit):
   do IO<Unit>:
     conn : Result<&1, &1, U32 & String, Socket> <- TCP.connect(host, port)
     wsm_client_plain_conn_sub(~H, conn, host, port, req, key, offered)
 
-def wsm_client_start(~H: WSEv -> IO(WSOut), verify: Bool, +host: String, port: U32, +path: String, +key: String, req: Result<&1, &1, U32 & String, HTTP.Request>) -> IO(Unit):
+def wsm_client_start(
+  ~H: WSEv -> IO(WSOut),
+  verify: Bool,
+  +host: String,
+  port: U32,
+  +path: String,
+  +key: String,
+  req: Result<&1, &1, U32 & String, HTTP.Request>
+) -> IO(Unit):
   match req:
     case Fail{e}:
       (code, msg) = e
@@ -2346,7 +3171,16 @@ def wsm_client_start(~H: WSEv -> IO(WSOut), verify: Bool, +host: String, port: U
     case Done{+rr}:
       wsm_client_tls(~H, verify, host, port, rr, key)
 
-def wsm_client_start_sub(~H: WSEv -> IO(WSOut), verify: Bool, +host: String, +port: U32, +path: String, +key: String, +offered: List<&2, String>, req: Result<&1, &1, U32 & String, HTTP.Request>) -> IO(Unit):
+def wsm_client_start_sub(
+  ~H: WSEv -> IO(WSOut),
+  verify: Bool,
+  +host: String,
+  +port: U32,
+  +path: String,
+  +key: String,
+  +offered: List<&2, String>,
+  req: Result<&1, &1, U32 & String, HTTP.Request>
+) -> IO(Unit):
   match req:
     case Fail{e}:
       (code, msg) = e
@@ -2356,7 +3190,14 @@ def wsm_client_start_sub(~H: WSEv -> IO(WSOut), verify: Bool, +host: String, +po
     case Done{+rr}:
       wsm_client_tls_sub(~H, verify, host, port, rr, key, offered)
 
-def wsm_client_start_plain(~H: WSEv -> IO(WSOut), +host: String, port: U32, +path: String, +key: String, req: Result<&1, &1, U32 & String, HTTP.Request>) -> IO(Unit):
+def wsm_client_start_plain(
+  ~H: WSEv -> IO(WSOut),
+  +host: String,
+  port: U32,
+  +path: String,
+  +key: String,
+  req: Result<&1, &1, U32 & String, HTTP.Request>
+) -> IO(Unit):
   match req:
     case Fail{e}:
       (code, msg) = e
@@ -2366,7 +3207,15 @@ def wsm_client_start_plain(~H: WSEv -> IO(WSOut), +host: String, port: U32, +pat
     case Done{+rr}:
       wsm_client_plain(~H, host, port, rr, key)
 
-def wsm_client_start_sub_plain(~H: WSEv -> IO(WSOut), +host: String, +port: U32, +path: String, +key: String, +offered: List<&2, String>, req: Result<&1, &1, U32 & String, HTTP.Request>) -> IO(Unit):
+def wsm_client_start_sub_plain(
+  ~H: WSEv -> IO(WSOut),
+  +host: String,
+  +port: U32,
+  +path: String,
+  +key: String,
+  +offered: List<&2, String>,
+  req: Result<&1, &1, U32 & String, HTTP.Request>
+) -> IO(Unit):
   match req:
     case Fail{e}:
       (code, msg) = e
@@ -2379,28 +3228,61 @@ def wsm_client_start_sub_plain(~H: WSEv -> IO(WSOut), +host: String, +port: U32,
 # Session clients. _insecure only turns chain verification off; the
 # cleartext lane is always by name (_plain).
 
-def client_on(~H: WSEv -> IO(WSOut), +host: String, port: U32, +path: String, +key: String) ->
-  IO(Unit):
+def client_on(
+  ~H: WSEv -> IO(WSOut),
+  +host: String,
+  port: U32,
+  +path: String,
+  +key: String
+) -> IO(Unit):
   wsm_client_start(~H, True{}, host, port, path, key, wsm_client_request(path, key))
 
-def client_on_insecure(~H: WSEv -> IO(WSOut), +host: String, port: U32, +path: String, +key: String) ->
-  IO(Unit):
+def client_on_insecure(
+  ~H: WSEv -> IO(WSOut),
+  +host: String,
+  port: U32,
+  +path: String,
+  +key: String
+) -> IO(Unit):
   wsm_client_start(~H, False{}, host, port, path, key, wsm_client_request(path, key))
 
-def client_on_sub(~H: WSEv -> IO(WSOut), +host: String, +port: U32, +path: String, +key: String, +protos: List<&2, String>) ->
-  IO(Unit):
+def client_on_sub(
+  ~H: WSEv -> IO(WSOut),
+  +host: String,
+  +port: U32,
+  +path: String,
+  +key: String,
+  +protos: List<&2, String>
+) -> IO(Unit):
   wsm_client_start_sub(~H, True{}, host, port, path, key, protos, wsm_client_request_sub(path, key, protos))
 
-def client_on_sub_insecure(~H: WSEv -> IO(WSOut), +host: String, +port: U32, +path: String, +key: String, +protos: List<&2, String>) ->
-  IO(Unit):
+def client_on_sub_insecure(
+  ~H: WSEv -> IO(WSOut),
+  +host: String,
+  +port: U32,
+  +path: String,
+  +key: String,
+  +protos: List<&2, String>
+) -> IO(Unit):
   wsm_client_start_sub(~H, False{}, host, port, path, key, protos, wsm_client_request_sub(path, key, protos))
 
-def client_on_plain(~H: WSEv -> IO(WSOut), +host: String, port: U32, +path: String, +key: String) ->
-  IO(Unit):
+def client_on_plain(
+  ~H: WSEv -> IO(WSOut),
+  +host: String,
+  port: U32,
+  +path: String,
+  +key: String
+) -> IO(Unit):
   wsm_client_start_plain(~H, host, port, path, key, wsm_client_request(path, key))
 
-def client_on_sub_plain(~H: WSEv -> IO(WSOut), +host: String, +port: U32, +path: String, +key: String, +protos: List<&2, String>) ->
-  IO(Unit):
+def client_on_sub_plain(
+  ~H: WSEv -> IO(WSOut),
+  +host: String,
+  +port: U32,
+  +path: String,
+  +key: String,
+  +protos: List<&2, String>
+) -> IO(Unit):
   wsm_client_start_sub_plain(~H, host, port, path, key, protos, wsm_client_request_sub(path, key, protos))
 
 # One-shot echo clients (loopback tests and examples): dial, upgrade,
@@ -2410,15 +3292,23 @@ def client_on_sub_plain(~H: WSEv -> IO(WSOut), +host: String, +port: U32, +path:
 # right when the message IS "Hi".
 # ---------------------------------------------------------------------
 
-def wsm_client_echo_score(+pay: List<&2, U32>, ok: Bool) -> IO(Result<&1, &1, U32 & String, String>):
+def wsm_client_echo_score(
+  +pay: List<&2, U32>,
+  ok: Bool
+) -> IO(Result<&1, &1, U32 & String, String>):
   match ok:
     case True{}:
       IO.pure(Result<&1, &1, U32 & String, String>, Done{wsm_utf8_decode(pay)})
     case False{}:
       IO.pure(Result<&1, &1, U32 & String, String>, Fail{(400, "bad echo")})
 
-def wsm_client_echo_built(~close: Socket -> IO(Unit), s: Socket, +pay: List<&2, U32>, rebuilt: Result<&1, &1, U32 & String, List<&2, U32>>, +want: List<&2, U32>) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def wsm_client_echo_built(
+  ~close: Socket -> IO(Unit),
+  s: Socket,
+  +pay: List<&2, U32>,
+  rebuilt: Result<&1, &1, U32 & String, List<&2, U32>>,
+  +want: List<&2, U32>
+) -> IO(Result<&1, &1, U32 & String, String>):
   match rebuilt:
     case Fail{e}:
       do IO<Result<&1, &1, U32 & String, String>>:
@@ -2429,12 +3319,21 @@ def wsm_client_echo_built(~close: Socket -> IO(Unit), s: Socket, +pay: List<&2, 
         x : Unit <- close(s)
         wsm_client_echo_score(pay, wsm_eq_bytes(bs, want))
 
-def wsm_client_echo_fin(~close: Socket -> IO(Unit), s: Socket, fin: Bool, +op: U32, +pay: List<&2, U32>, +want: List<&2, U32>) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def wsm_client_echo_fin(
+  ~close: Socket -> IO(Unit),
+  s: Socket,
+  fin: Bool,
+  +op: U32,
+  +pay: List<&2, U32>,
+  +want: List<&2, U32>
+) -> IO(Result<&1, &1, U32 & String, String>):
   wsm_client_echo_built(~close, s, pay, wsm_show_frame(fin, op, pay), want)
 
-def wsm_client_echo_got(~close: Socket -> IO(Unit), m: Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32>, +want: List<&2, U32>) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def wsm_client_echo_got(
+  ~close: Socket -> IO(Unit),
+  m: Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32>,
+  +want: List<&2, U32>
+) -> IO(Result<&1, &1, U32 & String, String>):
   (s, r, rest2) = m
   match r:
     case Fail{e}:
@@ -2445,8 +3344,14 @@ def wsm_client_echo_got(~close: Socket -> IO(Unit), m: Socket & Result<&1, &1, U
       (fin, op, pay) = t
       wsm_client_echo_fin(~close, s, fin, op, pay, want)
 
-def wsm_client_echo_sent(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), sent: Socket & Result<&1, &1, U32 & String, Unit>, +rest: List<&2, U32>, +want: List<&2, U32>) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def wsm_client_echo_sent(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  ~close: Socket -> IO(Unit),
+  sent: Socket & Result<&1, &1, U32 & String, Unit>,
+  +rest: List<&2, U32>,
+  +want: List<&2, U32>
+) -> IO(Result<&1, &1, U32 & String, String>):
   (s, r) = sent
   match r:
     case Fail{e}:
@@ -2458,8 +3363,15 @@ def wsm_client_echo_sent(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 
         m : Socket & Result<&1, &1, U32 & String, Bool & U32 & List<&2, U32>> & List<&2, U32> <- wsm_recv_frame(~recv, s, rest, True{})
         wsm_client_echo_got(~close, m, want)
 
-def wsm_client_echo_want(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), sock: Socket, +rest: List<&2, U32>, +framed: List<&2, U32>, want: Result<&1, &1, U32 & String, List<&2, U32>>) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def wsm_client_echo_want(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  ~close: Socket -> IO(Unit),
+  sock: Socket,
+  +rest: List<&2, U32>,
+  +framed: List<&2, U32>,
+  want: Result<&1, &1, U32 & String, List<&2, U32>>
+) -> IO(Result<&1, &1, U32 & String, String>):
   match want:
     case Fail{e}:
       do IO<Result<&1, &1, U32 & String, String>>:
@@ -2470,8 +3382,17 @@ def wsm_client_echo_want(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 
         sent : Socket & Result<&1, &1, U32 & String, Unit> <- send(sock, framed)
         wsm_client_echo_sent(~recv, ~send, ~close, sent, rest, wb)
 
-def wsm_client_echo_validated(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), sock: Socket, +rest: List<&2, U32>, +key: String, +framed: List<&2, U32>, want: Result<&1, &1, U32 & String, List<&2, U32>>, ok: Bool) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def wsm_client_echo_validated(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  ~close: Socket -> IO(Unit),
+  sock: Socket,
+  +rest: List<&2, U32>,
+  +key: String,
+  +framed: List<&2, U32>,
+  want: Result<&1, &1, U32 & String, List<&2, U32>>,
+  ok: Bool
+) -> IO(Result<&1, &1, U32 & String, String>):
   match ok:
     case False{}:
       do IO<Result<&1, &1, U32 & String, String>>:
@@ -2480,8 +3401,15 @@ def wsm_client_echo_validated(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1,
     case True{}:
       wsm_client_echo_want(~recv, ~send, ~close, sock, rest, framed, want)
 
-def wsm_client_echo_opened(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), r: Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>>, +key: String, +framed: List<&2, U32>, want: Result<&1, &1, U32 & String, List<&2, U32>>) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def wsm_client_echo_opened(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  ~close: Socket -> IO(Unit),
+  r: Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>>,
+  +key: String,
+  +framed: List<&2, U32>,
+  want: Result<&1, &1, U32 & String, List<&2, U32>>
+) -> IO(Result<&1, &1, U32 & String, String>):
   match r:
     case Fail{e}:
       IO.pure(Result<&1, &1, U32 & String, String>, Fail{e})
@@ -2491,8 +3419,18 @@ def wsm_client_echo_opened(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U3
         case HTTP1.H1Resp{status, headers, body}:
           wsm_client_echo_validated(~recv, ~send, ~close, sock, rest, key, framed, want, wsm_client_ok(status, headers, wsm_accept_of(key)))
 
-def wsm_client_echo_tls_sock(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), sock: Socket, +host: String, port: U32, rr: HTTP.Request, +key: String, +framed: List<&2, U32>, want: Result<&1, &1, U32 & String, List<&2, U32>>) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def wsm_client_echo_tls_sock(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  ~close: Socket -> IO(Unit),
+  sock: Socket,
+  +host: String,
+  port: U32,
+  rr: HTTP.Request,
+  +key: String,
+  +framed: List<&2, U32>,
+  want: Result<&1, &1, U32 & String, List<&2, U32>>
+) -> IO(Result<&1, &1, U32 & String, String>):
   match rr:
     case HTTP.Request{method, path, headers, body}:
       do IO<Result<&1, &1, U32 & String, String>>:
@@ -2500,16 +3438,36 @@ def wsm_client_echo_tls_sock(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, 
         rw : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- wsm_rewrap(~close, out)
         wsm_client_echo_opened(~recv, ~send, ~close, rw, key, framed, want)
 
-def wsm_client_echo_conn(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), conn: Result<&1, &1, U32 & String, Socket>, +host: String, port: U32, rr: HTTP.Request, +key: String, +framed: List<&2, U32>, want: Result<&1, &1, U32 & String, List<&2, U32>>) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def wsm_client_echo_conn(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  ~close: Socket -> IO(Unit),
+  conn: Result<&1, &1, U32 & String, Socket>,
+  +host: String,
+  port: U32,
+  rr: HTTP.Request,
+  +key: String,
+  +framed: List<&2, U32>,
+  want: Result<&1, &1, U32 & String, List<&2, U32>>
+) -> IO(Result<&1, &1, U32 & String, String>):
   match conn:
     case Fail{e}:
       IO.pure(Result<&1, &1, U32 & String, String>, Fail{e})
     case Done{sock}:
       wsm_client_echo_tls_sock(~recv, ~send, ~close, sock, host, port, rr, key, framed, want)
 
-def wsm_client_echo_go(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>), ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>), ~close: Socket -> IO(Unit), +host: String, +port: U32, verify: Bool, rr: HTTP.Request, +key: String, +framed: List<&2, U32>, want: Result<&1, &1, U32 & String, List<&2, U32>>) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def wsm_client_echo_go(
+  ~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>),
+  ~send: Socket -> List<&2, U32> -> IO(Socket & Result<&1, &1, U32 & String, Unit>),
+  ~close: Socket -> IO(Unit),
+  +host: String,
+  +port: U32,
+  verify: Bool,
+  rr: HTTP.Request,
+  +key: String,
+  +framed: List<&2, U32>,
+  want: Result<&1, &1, U32 & String, List<&2, U32>>
+) -> IO(Result<&1, &1, U32 & String, String>):
   match verify:
     case True{}:
       do IO<Result<&1, &1, U32 & String, String>>:
@@ -2520,8 +3478,16 @@ def wsm_client_echo_go(~recv: Socket -> U32 -> IO(Socket & Result<&1, &1, U32 & 
         conn : Result<&1, &1, U32 & String, Socket> <- TLS.tls_connect_noalpn_insecure(host, port)
         wsm_client_echo_conn(~recv, ~send, ~close, conn, host, port, rr, key, framed, want)
 
-def wsm_client_echo_start(+host: String, port: U32, verify: Bool, +path: String, +key: String, req: Result<&1, &1, U32 & String, HTTP.Request>, framed: Result<&1, &1, U32 & String, List<&2, U32>>, want: Result<&1, &1, U32 & String, List<&2, U32>>) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def wsm_client_echo_start(
+  +host: String,
+  port: U32,
+  verify: Bool,
+  +path: String,
+  +key: String,
+  req: Result<&1, &1, U32 & String, HTTP.Request>,
+  framed: Result<&1, &1, U32 & String, List<&2, U32>>,
+  want: Result<&1, &1, U32 & String, List<&2, U32>>
+) -> IO(Result<&1, &1, U32 & String, String>):
   match req:
     case Fail{e}:
       IO.pure(Result<&1, &1, U32 & String, String>, Fail{e})
@@ -2532,8 +3498,15 @@ def wsm_client_echo_start(+host: String, port: U32, verify: Bool, +path: String,
         case Done{+fb}:
           wsm_client_echo_go(~TLS.tls_recv_bytes, ~TLS.tls_send_bytes, ~TLS.tls_close, host, port, verify, rr, key, fb, want)
 
-def wsm_client_echo_plain_sock(sock: Socket, +host: String, port: U32, rr: HTTP.Request, +key: String, +framed: List<&2, U32>, want: Result<&1, &1, U32 & String, List<&2, U32>>) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def wsm_client_echo_plain_sock(
+  sock: Socket,
+  +host: String,
+  port: U32,
+  rr: HTTP.Request,
+  +key: String,
+  +framed: List<&2, U32>,
+  want: Result<&1, &1, U32 & String, List<&2, U32>>
+) -> IO(Result<&1, &1, U32 & String, String>):
   match rr:
     case HTTP.Request{method, path, headers, body}:
       do IO<Result<&1, &1, U32 & String, String>>:
@@ -2541,16 +3514,30 @@ def wsm_client_echo_plain_sock(sock: Socket, +host: String, port: U32, rr: HTTP.
         rw : Result<&1, &1, U32 & String, Socket & HTTP1.H1Resp & List<&2, U32>> <- wsm_rewrap(~Socket.close, out)
         wsm_client_echo_opened(~TCPB.recv_bytes, ~TCPB.send_bytes, ~Socket.close, rw, key, framed, want)
 
-def wsm_client_echo_plain_conn(conn: Result<&1, &1, U32 & String, Socket>, +host: String, port: U32, rr: HTTP.Request, +key: String, +framed: List<&2, U32>, want: Result<&1, &1, U32 & String, List<&2, U32>>) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def wsm_client_echo_plain_conn(
+  conn: Result<&1, &1, U32 & String, Socket>,
+  +host: String,
+  port: U32,
+  rr: HTTP.Request,
+  +key: String,
+  +framed: List<&2, U32>,
+  want: Result<&1, &1, U32 & String, List<&2, U32>>
+) -> IO(Result<&1, &1, U32 & String, String>):
   match conn:
     case Fail{e}:
       IO.pure(Result<&1, &1, U32 & String, String>, Fail{e})
     case Done{sock}:
       wsm_client_echo_plain_sock(sock, host, port, rr, key, framed, want)
 
-def wsm_client_echo_start_plain(+host: String, +port: U32, +path: String, +key: String, req: Result<&1, &1, U32 & String, HTTP.Request>, framed: Result<&1, &1, U32 & String, List<&2, U32>>, want: Result<&1, &1, U32 & String, List<&2, U32>>) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def wsm_client_echo_start_plain(
+  +host: String,
+  +port: U32,
+  +path: String,
+  +key: String,
+  req: Result<&1, &1, U32 & String, HTTP.Request>,
+  framed: Result<&1, &1, U32 & String, List<&2, U32>>,
+  want: Result<&1, &1, U32 & String, List<&2, U32>>
+) -> IO(Result<&1, &1, U32 & String, String>):
   match req:
     case Fail{e}:
       IO.pure(Result<&1, &1, U32 & String, String>, Fail{e})
@@ -2563,20 +3550,35 @@ def wsm_client_echo_start_plain(+host: String, +port: U32, +path: String, +key: 
             conn : Result<&1, &1, U32 & String, Socket> <- TCP.connect(host, port)
             wsm_client_echo_plain_conn(conn, host, port, rr, key, fb, want)
 
-def client_echo(+host: String, port: U32, +path: String, +key: String, +msg: String) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def client_echo(
+  +host: String,
+  port: U32,
+  +path: String,
+  +key: String,
+  +msg: String
+) -> IO(Result<&1, &1, U32 & String, String>):
   do IO<Result<&1, &1, U32 & String, String>>:
     fr : Result<&1, &1, U32 & String, List<&2, U32>> <- wsm_show_masked_random(True{}, 1, wsm_utf8_encode(msg))
     wsm_client_echo_start(host, port, True{}, path, key, wsm_client_request(path, key), fr, wsm_show_frame(True{}, 1, wsm_utf8_encode(msg)))
 
-def client_echo_insecure(+host: String, port: U32, +path: String, +key: String, +msg: String) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def client_echo_insecure(
+  +host: String,
+  port: U32,
+  +path: String,
+  +key: String,
+  +msg: String
+) -> IO(Result<&1, &1, U32 & String, String>):
   do IO<Result<&1, &1, U32 & String, String>>:
     fr : Result<&1, &1, U32 & String, List<&2, U32>> <- wsm_show_masked_random(True{}, 1, wsm_utf8_encode(msg))
     wsm_client_echo_start(host, port, False{}, path, key, wsm_client_request(path, key), fr, wsm_show_frame(True{}, 1, wsm_utf8_encode(msg)))
 
-def client_echo_plain(+host: String, port: U32, +path: String, +key: String, +msg: String) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def client_echo_plain(
+  +host: String,
+  port: U32,
+  +path: String,
+  +key: String,
+  +msg: String
+) -> IO(Result<&1, &1, U32 & String, String>):
   do IO<Result<&1, &1, U32 & String, String>>:
     fr : Result<&1, &1, U32 & String, List<&2, U32>> <- wsm_show_masked_random(True{}, 1, wsm_utf8_encode(msg))
     wsm_client_echo_start_plain(host, port, path, key, wsm_client_request(path, key), fr, wsm_show_frame(True{}, 1, wsm_utf8_encode(msg)))
