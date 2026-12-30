@@ -154,3 +154,52 @@ O `test.bend` não importa `lib/`. A rodada antes deu 32,39 s e 2.013,7
 MiB. A rodada depois deu 29,62 s e 1.811,6 MiB. A diferença é ruído do
 host, porque o código medido é o mesmo. O `test.bend` fica como a base
 de forma e de padrões, não como prova do ganho.
+
+## O que o H1 ensinou ao H2 (2026-12-29)
+
+Data: 2026-12-29. Box: AMD Ryzen 7 5800H, 16 CPUs, Linux.
+Compilador: `bend` 2.0.27 (`bend <arquivo> -o <binário>`). A base é o
+HEAD `abed5de6`, antes desta task.
+
+Os microbancos estão em `.scratch/task-111/`. O tempo de parede e o pico
+de RSS vêm de `/usr/bin/time -f '%e %M'`. A vazão usa
+`134 217 728` bits por corpo de 16 MiB. Cada valor é a mediana de três
+rodadas intercaladas.
+
+| Medida | Base | Depois | Ganho |
+|---|---|---|---|
+| `x_huff_decode`, 20 blocos de 3500 bytes | 45 ms | 9 ms | 5,0x |
+| `x_parse` + `x_frame_of`, 20 frames de 16 KiB | 5 ms | 2 ms | 2,5x |
+| `bench_h2` `recv_turn` | 11 ms | 8 ms | -27% |
+| `http2_perf` `recv`, binário compilado | 37 ms/MiB | 30 ms/MiB | -19% |
+| `http2_perf` `send`, binário compilado | 33 ms/MiB | 33 ms/MiB | ruído |
+| Upload 16 MiB, handler lê `body_len` | 3,02 s / 800 900 KB / 44,4 Mbit/s | 1,60 s / 407 588 KB / 83,9 Mbit/s | -47% tempo / -49% RSS |
+| Download 16 MiB, handler monta o corpo | 2,71 s / 800 860 KB / 49,5 Mbit/s | 2,25 s / 801 224 KB / 59,7 Mbit/s | -17% tempo / RSS igual |
+
+O upload mede `HTTP2.server.once` com `HTTP2.client.once_insecure`.
+O handler lê `HTTP.body_len`, então ele não achata o corpo. O download
+mede o mesmo par com uma resposta de 16 MiB.
+O upload com um handler que chama `HTTP.body_bytes` também melhorou:
+2,71 s e 800 864 KB, contra 3,02 s da base.
+
+As mudanças principais são:
+
+- A recepção lê o cabeçalho de 9 octetos em um `match`. O caminho de IO
+  usa `x_read_step`, que constrói `HTTP.Frame` direto sem `UnitOut` nem
+  uma segunda leitura por `x_frame_of`. Um frame que chega sozinho
+  compartilha o buffer, sem cópia.
+- O corpo dos slots vira uma rope de `HTTP.Bytes`. Cada DATA entra como
+  uma folha sem cópia. O handler recebe `HTTP.Body` com a contagem exata,
+  sem achatar o corpo antes do uso.
+- O decoder Huffman lê os bits direto dos octetos, sem a lista expandida
+  de 8 bits por octeto.
+- A validação e a limpeza do cabeçalho de pedido fazem uma passada só.
+- O servidor em stream chama o handler uma vez por evento.
+- O envio leva o comprimento de cada pedaço no `CChunk`, sem `x_len32`
+  a cada 16 KiB.
+
+Os testes `tests/http2/frames.bend`, `dispatch.bend`, `hpack_decode.bend`,
+`hpack_tables.bend`, `server_forms.bend`, `body_data_order.bend`,
+`send_path.bend`, `send_pump.bend`, `clist.bend`, `batches.bend`,
+`big_lists.bend`, `client_multi.bend`, `stream_lanes.bend` e
+`trailers.bend` passam antes e depois.

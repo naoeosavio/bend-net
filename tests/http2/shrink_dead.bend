@@ -118,7 +118,7 @@ def t_respof.go(resp: HTTP.Response) -> U32:
       b2u(Bool.and(U32.is_eq(status, 200), U32.is_eq(HTTP.x_len32(body), 2)))
 
 def t_respof() -> U32:
-  t_respof.go(HTTP2.client.sink.resp(HTTP2.Sink{HTTP.Head{200, Nil{}}, [2, 1]}))
+  t_respof.go(HTTP2.client.sink.resp(HTTP2.Sink{HTTP.Head{200, Nil{}}, [HTTP.Bytes{[2, 1], 2, True{}, False{}}]}))
 
 # Dead x_hdr.indexed.go/num: the live indexed route (x_hdr.dec -> dyn.num)
 # still answers a static index and a dynamic index (RFC 7541 section 6.1).

@@ -91,6 +91,24 @@ def x_take32(n: U32, bs: List<&2, U32>) -> List<&2, U32>:
 def x_drop32(n: U32, bs: List<&2, U32>) -> List<&2, U32>:
   List.drop(&2, U32, bs, U32.to_nat(n))
 
+# This function splits a list at the first n cells.
+# It returns the prefix and the tail.
+def x_split32.go(
+  +bs: List<&2, U32>,
+  +n: Nat,
+  acc: List<&2, U32>
+) -> List<&2, U32> & List<&2, U32>:
+  match bs n:
+    case _ 0n:
+      (List.reverse(&2, U32, acc), bs)
+    case Nil{} _:
+      (List.reverse(&2, U32, acc), Nil{})
+    case h <> t 1n+p:
+      x_split32.go(t, p, h <> acc)
+
+def x_split32(n: U32, bs: List<&2, U32>) -> List<&2, U32> & List<&2, U32>:
+  x_split32.go(bs, U32.to_nat(n), Nil{})
+
 # Bounded walkers (TASK-026 Phase 2, from TASK-023 Phase 12 item 12.3):
 # the question every frame and header path asks is "are there n bytes
 # here?", never "how big is this buffer?". len_upto answers
@@ -628,11 +646,28 @@ type SlotHead is Data:
   SlotReq{rh: ReqHead}
   SlotResp{h: Head}
 
+# A view of bytes: `buf` plus how many of its cells are valid. `len` 0
+# means "the whole buffer" (the sentinel keeps a whole-buffer fragment
+# from walking itself to be measured). A rope is a list of views: the
+# lanes can hand a body over without flattening it, and a caller that
+# only needs the size never touches a byte.
+#
+# A packed view carries four wire bytes per cell instead of one: `len`
+# then counts bytes, not cells, and `buf` holds big-endian words built
+# from the first byte on (the last word holds the tail, left-aligned).
+# The accumulation lanes pack each chunk once, when the cut hands it
+# over, so a buffered body costs a quarter of the cells. Every edge
+# that needs wire bytes unpacks the leaf exactly once (x_rope_cat and
+# x_rope_join here, x_h1.one_flat in the H1 module).
+type Bytes is Data:
+  Bytes{buf: List<&2, U32>, len: U32, whole: Bool, packed: Bool}
+
 # One stream slot. n is the count of buffered body bytes the stream
 # received. The buffered receive adds each declared DATA length to it and
-# refuses the stream past x_max_body (TASK-066 phase 2).
+# refuses the stream past x_max_body (TASK-066 phase 2). body is the rope
+# of DATA payloads in reverse wire order, so a read appends no copy.
 type St is Data:
-  St{head: Maybe<&2, SlotHead>, body: List<&2, U32>, sid: U32, n: U32}
+  St{head: Maybe<&2, SlotHead>, body: List<&2, Bytes>, sid: U32, n: U32}
 
 # One frame: the type, the flags, the stream id, the declared length of the
 # payload (the length field of the 9-byte header, RFC 9113 section 4.1) and
@@ -705,22 +740,6 @@ type SrvOut is Data:
   Continue{}
   RespondEarly{resp: Response}
   Cancel{}
-
-# A view of bytes: `buf` plus how many of its cells are valid. `len` 0
-# means "the whole buffer" (the sentinel keeps a whole-buffer fragment
-# from walking itself to be measured). A rope is a list of views: the
-# lanes can hand a body over without flattening it, and a caller that
-# only needs the size never touches a byte.
-#
-# A packed view carries four wire bytes per cell instead of one: `len`
-# then counts bytes, not cells, and `buf` holds big-endian words built
-# from the first byte on (the last word holds the tail, left-aligned).
-# The accumulation lanes pack each chunk once, when the cut hands it
-# over, so a buffered body costs a quarter of the cells. Every edge
-# that needs wire bytes unpacks the leaf exactly once (x_rope_cat here,
-# x_h1.one_flat in the H1 module).
-type Bytes is Data:
-  Bytes{buf: List<&2, U32>, len: U32, whole: Bool, packed: Bool}
 
 # Packs `bs` in groups of four bytes, one match per word (the fill
 # walk paid one match and one multiply per byte instead). Words pile
@@ -950,6 +969,22 @@ def x_leaf_flat(leaf: Bytes) -> List<&2, U32>:
               x_unpack32(len, x_unpack32.words(len, False{}, buf))
             case False{}:
               x_take32(len, buf)
+
+# This function flattens a rope of leaves that is in reverse wire order.
+# Each leaf goes in front of the accumulator with its cells copied once,
+# so the result is in wire order and costs one pass over the bytes.
+def x_rope_join.go(
+  +rope: List<&2, Bytes>,
+  acc: List<&2, U32>
+) -> List<&2, U32>:
+  match rope:
+    case Nil{}:
+      acc
+    case leaf <> t:
+      x_rope_join.go(t, List.append(&2, U32, x_leaf_flat(leaf), acc))
+
+def x_rope_join(+rope: List<&2, Bytes>) -> List<&2, U32>:
+  x_rope_join.go(rope, Nil{})
 
 # This function flattens the body rope to wire bytes.
 # A one-leaf body shares or unpacks the leaf. A longer rope walks

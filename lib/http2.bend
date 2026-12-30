@@ -313,8 +313,15 @@ def x_has_pad(+typ: U32, +flags: U32) -> Bool:
     case _:
       U32.is_eq(U32.and(flags, 8), 8)
 
+def x_frame_payload_go(need_pad: Bool, need_prio: Bool, +pay: List<&2, U32>, +len: U32) -> List<&2, U32>:
+  match need_pad need_prio:
+    case False{} False{}:
+      pay
+    case _ _:
+      x_strip_prio(x_strip_pad(pay, need_pad, len), need_prio)
+
 def x_frame_payload(+pay: List<&2, U32>, +typ: U32, +flags: U32, +len: U32) -> List<&2, U32>:
-  x_strip_prio(x_strip_pad(pay, x_has_pad(typ, flags), len), U32.is_eq(U32.and(flags, 32), 32))
+  x_frame_payload_go(x_has_pad(typ, flags), U32.is_eq(U32.and(flags, 32), 32), pay, len)
 
 # The body of a DATA frame: the declared payload minus its padding. An
 # unpadded frame is handed over untouched, so the length walk runs only for
@@ -329,6 +336,32 @@ def x_data_body.dec(padded: Bool, +payload: List<&2, U32>) -> List<&2, U32>:
 
 def x_data_body(+payload: List<&2, U32>, +flags: U32) -> List<&2, U32>:
   x_data_body.dec(U32.is_eq(U32.and(flags, 8), 8), payload)
+
+# The body length of a DATA frame without a payload walk when the frame has
+# no padding: the declared length is the payload length.
+def x_data_len.pad_go(ok: Bool, +len: U32, +p0: U32) -> U32:
+  match ok:
+    case True{}:
+      (len - (p0 + 1 : U32) : U32)
+    case False{}:
+      0
+
+def x_data_len.pad(+pay: List<&2, U32>, +len: U32) -> U32:
+  match pay:
+    case +p0 <> rest:
+      x_data_len.pad_go(U32.is_gt(len, p0), len, p0)
+    case Nil{}:
+      0
+
+def x_data_len.go(is_padded: Bool, +pay: List<&2, U32>, +len: U32) -> U32:
+  match is_padded:
+    case True{}:
+      x_data_len.pad(pay, len)
+    case False{}:
+      len
+
+def x_data_len(+pay: List<&2, U32>, +flags: U32, +len: U32) -> U32:
+  x_data_len.go(U32.is_eq(U32.and(flags, 8), 8), pay, len)
 
 # END_STREAM is flag bit 0, and it is the protocol-neutral fin of the
 # shared outcome.
@@ -397,8 +430,24 @@ def x_prio.at(+typ: U32, +flags: U32) -> U32:
       x_prio.pad_at(U32.is_eq(U32.and(flags, 8), 8))
 
 # The stream dependency of the priority field at one byte offset.
+def x_prio.dep4(xs: List<&2, U32>) -> U32:
+  match xs:
+    case +b0 <> +b1 <> +b2 <> +b3 <> rest:
+      x_frame.sid4(b0, b1, b2, b3)
+    case _:
+      0
+
 def x_prio.dep(+unit: List<&2, U32>, +at: U32) -> U32:
-  x_frame.sid4(x_frame_of.at_i(unit, at), x_frame_of.at_i(unit, (at + 1 : U32)), x_frame_of.at_i(unit, (at + 2 : U32)), x_frame_of.at_i(unit, (at + 3 : U32)))
+  x_prio.dep4(HTTP.x_drop32(at, unit))
+
+# The priority offset inside the raw payload: the pad length byte comes
+# first on a PADDED HEADERS frame.
+def x_prio.at_pay(+typ: U32, +flags: U32) -> U32:
+  match typ:
+    case 2:
+      0
+    case _:
+      x_b2u(U32.is_eq(U32.and(flags, 8), 8))
 
 def x_prio.has(+typ: U32, +flags: U32) -> Bool:
   match typ:
@@ -418,6 +467,18 @@ def x_prio.self_go(is_prio: Bool, +unit: List<&2, U32>, +typ: U32, +flags: U32, 
 
 def x_prio.self(+unit: List<&2, U32>, +typ: U32, +flags: U32, +sid: U32) -> Bool:
   x_prio.self_go(x_prio.has(typ, flags), unit, typ, flags, sid)
+
+# True when the priority field of a raw payload depends on its own stream.
+# The offset is relative to the payload start.
+def x_prio.self_pay.go(is_prio: Bool, +pay: List<&2, U32>, +off: U32, +sid: U32) -> Bool:
+  match is_prio:
+    case False{}:
+      False{}
+    case True{}:
+      U32.is_eq(x_prio.dep(pay, off), sid)
+
+def x_prio.self_pay(+pay: List<&2, U32>, +typ: U32, +flags: U32, +sid: U32) -> Bool:
+  x_prio.self_pay.go(x_prio.has(typ, flags), pay, x_prio.at_pay(typ, flags), sid)
 
 # The record one frame's raw bytes decode to — the price this lane pays
 # for the shared outcome (TASK-026 Phase 3). UnitOut's unit is RAW BYTES
@@ -440,31 +501,9 @@ def x_frame_of(+unit: List<&2, U32>) -> HTTP.Frame:
       # A unit shorter than 9 bytes is unreachable from the codec.
       HTTP.Frame{0, 0, 0, 0, Nil{}}
 
-# Frame walk
-# ----------
-# The walk answers UnitOut, so it is Got / NeedMore / End / Bad — three
-# outcomes plus the one this lane cannot produce. What each means here:
-# - Got{unit = the WHOLE FRAME, fin = END_STREAM, rest = the tail}: the
-#   header is complete and the payload is there. The unit is raw bytes and
-#   it starts at the frame header, because that is the slice x_frame_of
-#   reads the record out of (it takes the first 9 bytes as the header and
-#   strips pad/prio from the rest). The walk carries the buffer it started
-#   with — `orig` on every def below — precisely so the slice is taken
-#   once, at x_frame.fin3, from the whole buffer: the bytes are otherwise
-#   unrecoverable, since the walk has already eaten the nine header bytes
-#   off its own copy;
-# - NeedMore{missing, rest}: fewer than 9 header bytes, or fewer payload
-#   bytes than the length declares. missing counts what is still owed,
-#   which is the split-safe path (a 9-byte header across two reads);
-# - Bad{code, msg}: a protocol error — 413 above the max frame size, 400
-#   on the eof that closed a half-frame, or whatever the socket reported.
-#   The eof answer is deliberately Bad and not End: a truncated frame is
-#   an error;
-# - End: nothing in this lane produces it. A frame stream has no
-#   terminator, so "the message is complete" has no H2 meaning; x_read_loop
-#   carries the arm because the type has four and a match needs all of
-#   them, and it answers the only thing that can be true if it ever
-#   arrives (the connection is done).
+# Frame payload validation
+# --------------------------
+
 # The pad length byte is the first payload byte and must stay below the
 # declared length (RFC 9113 section 6.1). A frame that pads past its own
 # payload is a protocol error, not an empty payload.
@@ -476,56 +515,6 @@ def x_frame.pad_ok(payload: List<&2, U32>, +len: U32, padded: Bool) -> Bool:
       U32.is_gt(len, p0)
     case Nil{} True{}:
       False{}
-
-def x_frame.fin5(pad_ok: Bool, prio_ok: Bool, got: HTTP.UnitOut) -> HTTP.UnitOut:
-  match pad_ok prio_ok:
-    case True{} True{}:
-      got
-    case True{} False{}:
-      HTTP.Bad{1, "self dependency"}
-    case False{} _:
-      HTTP.Bad{1, "bad padding"}
-
-def x_frame.fin3.out(+unit: List<&2, U32>, +rest: List<&2, U32>, +typ: U32, +flags: U32, +sid: U32, +len: U32) -> HTTP.UnitOut:
-  +padded : Bool = U32.is_eq(U32.and(flags, 8), 8)
-  +got : HTTP.UnitOut = HTTP.Got{unit, x_frame.end_of(flags), rest}
-  x_frame.fin5(x_frame.pad_ok(HTTP.x_drop32(9, unit), len, padded), Bool.not(x_prio.self(unit, typ, flags, sid)), got)
-
-# The frame is materialized once, from the buffer the walk started with. A
-# buffer that holds this frame and nothing else hands the buffer over as
-# the unit and the empty list as the rest, so the payload shares its cells
-# and no copy is made. The walk reads the rest first, so the test costs
-# nothing (TASK-068 phase 10).
-def x_frame.fin3.pick(+rest: List<&2, U32>, +orig: List<&2, U32>, +typ: U32, +flags: U32, +sid: U32, +len: U32) -> HTTP.UnitOut:
-  match rest:
-    case Nil{}:
-      x_frame.fin3.out(orig, Nil{}, typ, flags, sid, len)
-    case _:
-      x_frame.fin3.out(HTTP.x_take32((9 + len : U32), orig), rest, typ, flags, sid, len)
-
-def x_frame.fin3(+orig: List<&2, U32>, +typ: U32, +flags: U32, +sid: U32, +len: U32) -> HTTP.UnitOut:
-  x_frame.fin3.pick(HTTP.x_drop32((9 + len : U32), orig), orig, typ, flags, sid, len)
-
-# Pad/prio strip (RFC 9113 6.1/6.2): PADDED rides flag 8 with a pad
-# length prefix (must be < payload, else protocol error), PRIORITY
-# rides flag 32 with a 5-byte fixed field. Frames without the flags come
-# through untouched (passthrough gate in x_strip_pad.dec).
-def x_frame.fin2(orig: List<&2, U32>, typ: U32, flags: U32, sid: U32, +rest: List<&2, U32>, +len: U32, ok: Bool) ->
-  HTTP.UnitOut:
-  match ok:
-    case True{}:
-      x_frame.fin3(orig, typ, flags, sid, len)
-    case False{}:
-      HTTP.NeedMore{(len - HTTP.x_len_upto(len, rest) : U32), rest}
-
-# "Did the payload arrive?" is asked with has_at_least and answered with
-# len_upto — both stop at len — instead of materializing the slice with
-# take to measure it and then materializing it again to hand it over
-# (TASK-023 Phase 12 item 12.3). x_frame.fin3 is where the frame IS
-# materialized, once, from the buffer the walk started with.
-def x_frame.fin(orig: List<&2, U32>, typ: U32, flags: U32, sid: U32, +rest: List<&2, U32>, +len: U32) ->
-  HTTP.UnitOut:
-  x_frame.fin2(orig, typ, flags, sid, rest, len, HTTP.x_has_at_least(len, rest))
 
 # The declared length the frame type allows. RFC 9113 section 6.5: a
 # SETTINGS payload that is not a multiple of 6 octets is a connection error
@@ -548,120 +537,220 @@ def x_frame.size_ok(+typ: U32, +len: U32) -> Bool:
     case _:
       True{}
 
-def x_frame.len_ok(orig: List<&2, U32>, +len24: U32, +typ: U32, +flags: U32, +sid: U32, +rest: List<&2, U32>, ok_len: Bool, ok_size: Bool) ->
-  HTTP.UnitOut:
-  match ok_len ok_size:
+# 0 when the length passes both checks, 1 for a frame past x_max_frame()
+# and 2 for a bad size of a fixed-length frame.
+def x_frame.size_go(is_len: Bool, is_size: Bool) -> U32:
+  match is_len is_size:
     case False{} _:
-      HTTP.Bad{413, "frame too large"}
+      1
     case True{} False{}:
-      HTTP.Bad{413, "settings size"}
+      2
     case True{} True{}:
-      x_frame.fin(orig, typ, flags, sid, rest, len24)
+      0
 
-def x_frame.hd9.go(orig: List<&2, U32>, +len24: U32, +typ: U32, +flags: U32, +sid: U32, +rest: List<&2, U32>) ->
-  HTTP.UnitOut:
-  x_frame.len_ok(orig, len24, typ, flags, sid, rest, U32.is_le(len24, x_max_frame()), x_frame.size_ok(typ, len24))
+def x_frame.size_check(+typ: U32, +len: U32) -> U32:
+  x_frame.size_go(U32.is_le(len, x_max_frame()), x_frame.size_ok(typ, len))
 
-def x_frame.hd9.b8(orig: List<&2, U32>, +len_hi: U32, +b1: U32, +b2: U32, +typ: U32, +flags: U32, +s0: U32, +s1: U32, +s2: U32, +rest8: List<&2, U32>) -> HTTP.UnitOut:
-  match rest8:
-    case +s3 <> rest:
-      x_frame.hd9.go(orig, x_frame.len3(len_hi, b1, b2), typ, flags, x_frame.sid4(s0, s1, s2, s3), rest)
-    case Nil{}:
-      HTTP.NeedMore{1, rest8}
+# 0 when the raw payload passes both rules, 1 for bad padding and 2 for a
+# stream that depends on itself.
+def x_frame.err_go(pad_ok: Bool, prio_ok: Bool) -> U32:
+  match pad_ok prio_ok:
+    case True{} True{}:
+      0
+    case True{} False{}:
+      2
+    case False{} _:
+      1
 
-def x_frame.hd9.b7(orig: List<&2, U32>, +len_hi: U32, +b1: U32, +b2: U32, +typ: U32, +flags: U32, +s0: U32, +s1: U32, +rest7: List<&2, U32>) -> HTTP.UnitOut:
-  match rest7:
-    case +s2 <> rest8:
-      x_frame.hd9.b8(orig, len_hi, b1, b2, typ, flags, s0, s1, s2, rest8)
-    case Nil{}:
-      HTTP.NeedMore{2, rest7}
+def x_frame.err_flags(padded: Bool, is_prio: Bool, +typ: U32, +flags: U32, +sid: U32, +len: U32, +pay: List<&2, U32>) -> U32:
+  match padded is_prio:
+    case False{} False{}:
+      0
+    case _ _:
+      x_frame.err_go(x_frame.pad_ok(pay, len, padded), Bool.not(x_prio.self_pay(pay, typ, flags, sid)))
 
-def x_frame.hd9.b6(orig: List<&2, U32>, +len_hi: U32, +b1: U32, +b2: U32, +typ: U32, +flags: U32, +s0: U32, +rest6: List<&2, U32>) -> HTTP.UnitOut:
-  match rest6:
-    case +s1 <> rest7:
-      x_frame.hd9.b7(orig, len_hi, b1, b2, typ, flags, s0, s1, rest7)
-    case Nil{}:
-      HTTP.NeedMore{3, rest6}
+def x_frame.err(+typ: U32, +flags: U32, +sid: U32, +len: U32, +pay: List<&2, U32>) -> U32:
+  x_frame.err_flags(U32.is_eq(U32.and(flags, 8), 8), x_prio.has(typ, flags), typ, flags, sid, len, pay)
 
-def x_frame.hd9.b5(orig: List<&2, U32>, +len_hi: U32, +b1: U32, +b2: U32, +typ: U32, +flags: U32, +rest5: List<&2, U32>) -> HTTP.UnitOut:
-  match rest5:
-    case +s0 <> rest6:
-      x_frame.hd9.b6(orig, len_hi, b1, b2, typ, flags, s0, rest6)
-    case Nil{}:
-      HTTP.NeedMore{4, rest5}
-
-def x_frame.hd9.b4(orig: List<&2, U32>, +len_hi: U32, +b1: U32, +b2: U32, +typ: U32, +rest4: List<&2, U32>) -> HTTP.UnitOut:
-  match rest4:
-    case +fl <> rest5:
-      x_frame.hd9.b5(orig, len_hi, b1, b2, typ, fl, rest5)
-    case Nil{}:
-      HTTP.NeedMore{5, rest4}
-
-def x_frame.hd9.b3(orig: List<&2, U32>, +len_hi: U32, +b1: U32, +b2: U32, +rest3: List<&2, U32>) -> HTTP.UnitOut:
-  match rest3:
-    case +typ <> rest4:
-      x_frame.hd9.b4(orig, len_hi, b1, b2, typ, rest4)
-    case Nil{}:
-      HTTP.NeedMore{6, rest3}
-
-def x_frame.hd9.b2(orig: List<&2, U32>, +len_hi: U32, +b1: U32, +rest2: List<&2, U32>) -> HTTP.UnitOut:
-  match rest2:
-    case +b2 <> rest3:
-      x_frame.hd9.b3(orig, len_hi, b1, b2, rest3)
-    case Nil{}:
-      HTTP.NeedMore{7, rest2}
-
-def x_frame.hd9.b1(orig: List<&2, U32>, +len_hi: U32, +rest: List<&2, U32>) -> HTTP.UnitOut:
-  match rest:
-    case +b1 <> rest2:
-      x_frame.hd9.b2(orig, len_hi, b1, rest2)
-    case Nil{}:
-      HTTP.NeedMore{8, rest}
-
-def x_frame.hd9.b0(orig: List<&2, U32>, +rest: List<&2, U32>) -> HTTP.UnitOut:
-  match rest:
-    case +len_hi <> rest2:
-      x_frame.hd9.b1(orig, len_hi, rest2)
-    case Nil{}:
-      HTTP.NeedMore{9, rest}
-
-def x_parse.short(orig: List<&2, U32>, +bs: List<&2, U32>, +have: U32, short: Bool) -> HTTP.UnitOut:
-  match short:
+# Frame walk
+# ----------
+# The walk answers UnitOut, so it is Got / NeedMore / Bad -- three
+# outcomes plus the one this lane cannot produce. What each means here:
+# - Got{unit = the WHOLE FRAME, fin = END_STREAM, rest = the tail}: the
+#   header is complete and the payload is there. The unit is raw bytes and
+#   it starts at the frame header, because that is the slice x_frame_of
+#   reads the record out of. When the payload ends the buffer, the unit
+#   shares the buffer cells. When a tail follows, the unit is a take of
+#   the first 9 + len bytes of the buffer.
+# - NeedMore{missing, rest}: fewer than 9 header bytes, or fewer payload
+#   bytes than the length declares. missing counts what is still owed,
+#   which is the split-safe path (a 9-byte header across two reads). rest
+#   is the full buffer when the header is short, or the payload present
+#   when the payload is short.
+# - Bad{code, msg}: a protocol error -- 413 above the max frame size, 400
+#   on the eof that closed a half-frame, or whatever the socket reported.
+#   The eof answer is deliberately Bad and not End: a truncated frame is
+#   an error;
+# - End: nothing in this lane produces it. A frame stream has no
+#   terminator, so "the message is complete" has no H2 meaning.
+def x_parse.unit(+orig: List<&2, U32>, +raw: List<&2, U32>, exact: Bool, +len: U32, +typ: U32, +flags: U32, +sid: U32) -> List<&2, U32>:
+  match exact:
     case True{}:
-      HTTP.NeedMore{(9 - have : U32), bs}
+      orig
     case False{}:
-      x_frame.hd9.b0(orig, bs)
+      HTTP.x_take32((9 + len : U32), orig)
 
-# The header's nine bytes are the only thing the walk has to count for
-# itself: len_upto(9) answers "short or not" and the exact count when it
-# is short, without walking the payload that follows (TASK-023 Phase 12
-# item 12.3: the full len for a 9-byte question was the expensive shape).
+def x_parse.err_go(+err: U32, +orig: List<&2, U32>, +raw: List<&2, U32>, +tail: List<&2, U32>, exact: Bool, +len: U32, +typ: U32, +flags: U32, +sid: U32) -> HTTP.UnitOut:
+  match err:
+    case 0:
+      HTTP.Got{x_parse.unit(orig, raw, exact, len, typ, flags, sid), x_frame.end_of(flags), tail}
+    case 1:
+      HTTP.Bad{1, "bad padding"}
+    case _:
+      HTTP.Bad{1, "self dependency"}
+
+def x_parse.validate(+orig: List<&2, U32>, +raw: List<&2, U32>, +tail: List<&2, U32>, exact: Bool, +len: U32, +typ: U32, +flags: U32, +sid: U32) -> HTTP.UnitOut:
+  x_parse.err_go(x_frame.err(typ, flags, sid, len, raw), orig, raw, tail, exact, len, typ, flags, sid)
+
+def x_parse.split(sp: List<&2, U32> & List<&2, U32>, +orig: List<&2, U32>, +len: U32, +typ: U32, +flags: U32, +sid: U32) -> HTTP.UnitOut:
+  match sp:
+    case (raw, tail):
+      x_parse.validate(orig, raw, tail, False{}, len, typ, flags, sid)
+
+def x_parse.done(exact: Bool, +orig: List<&2, U32>, +pay: List<&2, U32>, +len: U32, +typ: U32, +flags: U32, +sid: U32) -> HTTP.UnitOut:
+  match exact:
+    case True{}:
+      x_parse.validate(orig, pay, Nil{}, True{}, len, typ, flags, sid)
+    case False{}:
+      x_parse.split(HTTP.x_split32(len, pay), orig, len, typ, flags, sid)
+
+# The payload is measured once, up to len + 1 bytes: the answer tells
+# whether it is short, exact or followed by more bytes.
+def x_parse.have_go(is_short: Bool, is_exact: Bool, +orig: List<&2, U32>, +pay: List<&2, U32>, +have: U32, +len: U32, +typ: U32, +flags: U32, +sid: U32) -> HTTP.UnitOut:
+  match is_short:
+    case True{}:
+      HTTP.NeedMore{(len - have : U32), pay}
+    case False{}:
+      x_parse.done(is_exact, orig, pay, len, typ, flags, sid)
+
+def x_parse.pay(+orig: List<&2, U32>, +pay: List<&2, U32>, +len: U32, +typ: U32, +flags: U32, +sid: U32) -> HTTP.UnitOut:
+  +have : U32 = HTTP.x_len_upto((len + 1 : U32), pay)
+  x_parse.have_go(U32.is_lt(have, len), U32.is_eq(have, len), orig, pay, have, len, typ, flags, sid)
+
+def x_parse.size_go(+sc: U32, +orig: List<&2, U32>, +pay: List<&2, U32>, +len: U32, +typ: U32, +flags: U32, +sid: U32) -> HTTP.UnitOut:
+  match sc:
+    case 0:
+      x_parse.pay(orig, pay, len, typ, flags, sid)
+    case 1:
+      HTTP.Bad{413, "frame too large"}
+    case _:
+      HTTP.Bad{413, "settings size"}
+
+def x_parse.hdr(+orig: List<&2, U32>, +pay: List<&2, U32>, +len: U32, +typ: U32, +flags: U32, +sid: U32) -> HTTP.UnitOut:
+  x_parse.size_go(x_frame.size_check(typ, len), orig, pay, len, typ, flags, sid)
+
 def x_parse(+bs: List<&2, U32>) -> HTTP.UnitOut:
-  +have = HTTP.x_len_upto(9, bs)
-  x_parse.short(bs, bs, have, U32.is_lt(have, 9))
+  match bs:
+    case +l0 <> +l1 <> +l2 <> +typ <> +fl <> +s0 <> +s1 <> +s2 <> +s3 <> pay:
+      x_parse.hdr(bs, pay, x_frame.len3(l0, l1, l2), typ, fl, x_frame.sid4(s0, s1, s2, s3))
+    case _:
+      HTTP.NeedMore{(9 - HTTP.x_len_upto(9, bs) : U32), bs}
 
-# Frame read loop (no flow-credit sends: responses stay small)
-# ------------------------------------------------------------
+# Frame read
+# ----------
+# The read path answers a Frame directly. It reads the 9 header bytes in
+# one match and strips pad/prio once, so it pays no UnitOut and no second
+# x_frame_of parse. The read loop asks for the exact bytes the frame still
+# owes when the caller has no batch mode, so an exact frame shares its
+# buffer cells.
+
+type FStep is Data:
+  FStepOk{frame: HTTP.Frame, rest: List<&2, U32>}
+  FStepMore{missing: U32, rest: List<&2, U32>}
+  FStepBad{code: U32, msg: String}
+
+def x_read_step.err_go(+err: U32, +raw: List<&2, U32>, +rest: List<&2, U32>, +len: U32, +typ: U32, +flags: U32, +sid: U32) -> FStep:
+  match err:
+    case 0:
+      FStepOk{HTTP.Frame{typ, flags, sid, len, x_frame_payload(raw, typ, flags, len)}, rest}
+    case 1:
+      FStepBad{1, "bad padding"}
+    case _:
+      FStepBad{1, "self dependency"}
+
+def x_read_step.make(+raw: List<&2, U32>, +rest: List<&2, U32>, +len: U32, +typ: U32, +flags: U32, +sid: U32) -> FStep:
+  x_read_step.err_go(x_frame.err(typ, flags, sid, len, raw), raw, rest, len, typ, flags, sid)
+
+def x_read_step.split(sp: List<&2, U32> & List<&2, U32>, +len: U32, +typ: U32, +flags: U32, +sid: U32) -> FStep:
+  match sp:
+    case (raw, tail):
+      x_read_step.make(raw, tail, len, typ, flags, sid)
+
+def x_read_step.done(is_exact: Bool, +pay: List<&2, U32>, +len: U32, +typ: U32, +flags: U32, +sid: U32) -> FStep:
+  match is_exact:
+    case True{}:
+      x_read_step.make(pay, Nil{}, len, typ, flags, sid)
+    case False{}:
+      x_read_step.split(HTTP.x_split32(len, pay), len, typ, flags, sid)
+
+def x_read_step.have_go(is_short: Bool, is_exact: Bool, +pay: List<&2, U32>, +have: U32, +len: U32, +typ: U32, +flags: U32, +sid: U32) -> FStep:
+  match is_short:
+    case True{}:
+      FStepMore{(len - have : U32), pay}
+    case False{}:
+      x_read_step.done(is_exact, pay, len, typ, flags, sid)
+
+def x_read_step.pay(+pay: List<&2, U32>, +len: U32, +typ: U32, +flags: U32, +sid: U32) -> FStep:
+  +have : U32 = HTTP.x_len_upto((len + 1 : U32), pay)
+  x_read_step.have_go(U32.is_lt(have, len), U32.is_eq(have, len), pay, have, len, typ, flags, sid)
+
+def x_read_step.size_go(+sc: U32, +pay: List<&2, U32>, +len: U32, +typ: U32, +flags: U32, +sid: U32) -> FStep:
+  match sc:
+    case 0:
+      x_read_step.pay(pay, len, typ, flags, sid)
+    case 1:
+      FStepBad{413, "frame too large"}
+    case _:
+      FStepBad{413, "settings size"}
+
+def x_read_step.hdr(+pay: List<&2, U32>, +len: U32, +typ: U32, +flags: U32, +sid: U32) -> FStep:
+  x_read_step.size_go(x_frame.size_check(typ, len), pay, len, typ, flags, sid)
+
+# One frame step over a buffer: ready, more bytes needed, or a protocol error.
+def x_read_step(+bs: List<&2, U32>) -> FStep:
+  match bs:
+    case +l0 <> +l1 <> +l2 <> +typ <> +fl <> +s0 <> +s1 <> +s2 <> +s3 <> pay:
+      x_read_step.hdr(pay, x_frame.len3(l0, l1, l2), typ, fl, x_frame.sid4(s0, s1, s2, s3))
+    case _:
+      FStepMore{(9 - HTTP.x_len_upto(9, bs) : U32), bs}
+
+# True when the step needs no more bytes, including a protocol error.
+def x_read_step.ready(step: FStep) -> Bool:
+  match step:
+    case FStepMore{missing, rest}:
+      False{}
+    case _:
+      True{}
 
 def x_read.done(s: Socket, +chunk: List<&2, U32>, +buf: List<&2, U32>, is_eof: Bool) ->
-  Socket & HTTP.UnitOut & List<&2, U32>:
+  Socket & FStep & List<&2, U32>:
   match is_eof:
     case True{}:
-      (s, HTTP.Bad{400, "eof"}, buf)
+      (s, FStepBad{400, "eof"}, buf)
     case False{}:
       # Tail append: buf grows past one frame, and List.append recurses on
       # it, so the old 65535-byte frame killed the machine stack. Reverse
       # buf and push it onto the new chunk: two tail passes, same bytes
       # (TASK-063 phase 6b).
       +buf2 = HTTP.x_cat.go(List.reverse(&2, U32, buf), chunk)
-      (s, x_parse(buf2), buf2)
+      (s, x_read_step(buf2), buf2)
 
 def x_read.grow(r: Socket & Result<&1, &1, U32 & String, List<&2, U32>>, +buf: List<&2, U32>) ->
-  Socket & HTTP.UnitOut & List<&2, U32>:
+  Socket & FStep & List<&2, U32>:
   (s, res) = r
   match res:
     case Fail{(code, msg)}:
-      (s, HTTP.Bad{code, msg}, buf)
+      (s, FStepBad{code, msg}, buf)
     case Done{+chunk}:
       x_read.done(s, chunk, buf, List.is_empty(&2, U32, chunk))
 
@@ -672,14 +761,14 @@ def x_read_size(+missing: U32, +chunk: U32) -> U32:
   U32.max(missing, chunk)
 
 @unsafe
-def x_read_loop(state: Socket & HTTP.UnitOut & List<&2, U32>, +chunk: U32) -> IO(Socket & HTTP.Got):
-  (s0, out, buf) = state
-  match out:
-    case HTTP.Got{+unit, fin, +rest}:
-      IO.pure(Socket & HTTP.Got, (s0, HTTP.GotOk{x_frame_of(unit), rest}))
-    case HTTP.Bad{code, msg}:
+def x_read_loop(state: Socket & FStep & List<&2, U32>, +chunk: U32) -> IO(Socket & HTTP.Got):
+  (s0, step, buf) = state
+  match step:
+    case FStepOk{+frame, +rest}:
+      IO.pure(Socket & HTTP.Got, (s0, HTTP.GotOk{frame, rest}))
+    case FStepBad{+code, +msg}:
       IO.pure(Socket & HTTP.Got, (s0, HTTP.GotErr{code, msg}))
-    case HTTP.NeedMore{missing, rest}:
+    case FStepMore{+missing, rest}:
       do IO<Socket & HTTP.Got>:
         # An exact read keeps this frame and nothing else in the buffer, so
         # the frame shares its cells and pays no copy (TASK-068 phase 10).
@@ -688,19 +777,14 @@ def x_read_loop(state: Socket & HTTP.UnitOut & List<&2, U32>, +chunk: U32) -> IO
         # answers one (TASK-072).
         r1 : Socket & Result<&1, &1, U32 & String, List<&2, U32>> <- TLS.tls_recv_bytes(s0, x_read_size(missing, chunk))
         x_read_loop(x_read.grow(r1, buf), chunk)
-    case HTTP.End{rest}:
-      # Nothing in this lane produces End (see the walk's note). If it ever
-      # does, the only true reading is "the connection is done", which is
-      # the answer the eof already gives.
-      IO.pure(Socket & HTTP.Got, (s0, HTTP.GotErr{400, "eof"}))
 
 def x_read_frame(sock: Socket, +buf: List<&2, U32>) -> IO(Socket & HTTP.Got):
-  x_read_loop((sock, x_parse(buf), buf), 0)
+  x_read_loop((sock, x_read_step(buf), buf), 0)
 
 # The read of the buffered server lane: one chunk, so the frames that
 # already arrived reach admission as a batch (TASK-072).
 def x_read_frame_batch(sock: Socket, +buf: List<&2, U32>) -> IO(Socket & HTTP.Got):
-  x_read_loop((sock, x_parse(buf), buf), x_max_send())
+  x_read_loop((sock, x_read_step(buf), buf), x_max_send())
 
 # True when the buffer holds one whole frame, so the loop reads it with no
 # syscall. A bad frame answers True: the loop must see its error first,
@@ -1225,7 +1309,77 @@ def x_huff_sym_phase.hit(+code: U32, +len: U32, hit: Bool, over: Bool) -> U32:
 def x_huff_sym_phase(+code: U32, +len: U32) -> U32:
   x_huff_sym_phase.hit(code, len, x_huff_hit(code, len), U32.is_gt(len, 30))
 
-def x_huff_dec.go(+fuel: Nat, +phase: U32, +bits: List<&2, U32>, +acc: List<&2, U32>, +n: U32, +code: U32, +len: U32) ->
+# True when the remaining left-aligned bits of cur are all ones.
+def x_huff_dec.ones(cur: U32, left: U32) -> Bool:
+  match left:
+    case 0:
+      True{}
+    case 1:
+      U32.is_eq(U32.shrn(cur, 31n), 1)
+    case 2:
+      U32.is_eq(U32.shrn(cur, 30n), 3)
+    case 3:
+      U32.is_eq(U32.shrn(cur, 29n), 7)
+    case 4:
+      U32.is_eq(U32.shrn(cur, 28n), 15)
+    case 5:
+      U32.is_eq(U32.shrn(cur, 27n), 31)
+    case 6:
+      U32.is_eq(U32.shrn(cur, 26n), 63)
+    case 7:
+      U32.is_eq(U32.shrn(cur, 25n), 127)
+    case _:
+      False{}
+
+# True when the bits left are valid Huffman padding: fewer than 8 bits and
+# all ones. A byte list that still has input never pads.
+def x_huff_dec.pad_ok(bs: List<&2, U32>, cur: U32, +left: U32) -> Bool:
+  match bs:
+    case Nil{}:
+      Bool.and(U32.is_lt(left, 8), x_huff_dec.ones(cur, left))
+    case _:
+      False{}
+
+def x_huff_dec.entry_go(pad_ok: Bool) -> U32:
+  match pad_ok:
+    case True{}:
+      1
+    case False{}:
+      10
+
+def x_huff_dec.entry_phase(bs: List<&2, U32>, cur: U32, left: U32) -> U32:
+  x_huff_dec.entry_go(x_huff_dec.pad_ok(bs, cur, left))
+
+# The next phase after a bit changed the current code.
+def x_huff_dec.step_go(short: Bool, over: Bool, hit: Bool) -> U32:
+  match short:
+    case True{}:
+      10
+    case False{}:
+      match over:
+        case True{}:
+          12
+        case False{}:
+          match hit:
+            case True{}:
+              20
+            case False{}:
+              10
+
+# 10 reads another bit, 12 reports a code past 30 bits and 20 emits the
+# symbol.
+def x_huff_dec.step_phase(+code: U32, +len: U32) -> U32:
+  x_huff_dec.step_go(
+    U32.is_lt(len, 5),
+    U32.is_gt(len, 30),
+    x_huff_hit(code, len))
+
+# The direct byte decoder. It reads one bit at a time from a left-aligned
+# 32-bit window (`cur` holds the rest of one byte at the high end) and
+# never builds the expanded bit list. Phases: 0 entry/padding test, 1 done,
+# 10 read one bit, 11 classify the code, 12 bad code, 13 refill the
+# window, 20 emit one symbol, 30 EOS symbol, 31 output past x_max_str().
+def x_huff_dec.go(+fuel: Nat, +phase: U32, +bs: List<&2, U32>, +cur: U32, +left: U32, +code: U32, +len: U32, +acc: List<&2, U32>, +n: U32) ->
   Result<&1, &1, U32 & String, List<&2, U32>>:
   match fuel:
     case 0n:
@@ -1233,56 +1387,33 @@ def x_huff_dec.go(+fuel: Nat, +phase: U32, +bits: List<&2, U32>, +acc: List<&2, 
     case 1n+f:
       match phase:
         case 0:
-          x_huff_dec.go(f, x_huff_entry(bits), bits, acc, n, code, len)
+          x_huff_dec.go(f, x_huff_dec.entry_phase(bs, cur, left), bs, cur, left, code, len, acc, n)
         case 1:
           Done{HTTP.x_cat(acc)}
-        case 2:
-          Done{HTTP.x_cat(acc)}
         case 10:
-          match bits:
-            case Nil{}:
-              Fail{(502, "huffman truncated")}
-            case b <> t:
-              x_huff_dec.go(f, 11, t, acc, n, b, len)
+          match left:
+            case 0:
+              x_huff_dec.go(f, 13, bs, cur, left, code, len, acc, n)
+            case _:
+              +bit : U32 = U32.shrn(cur, 31n)
+              x_huff_dec.go(f, 11, bs, U32.shln(cur, 1n), (left - 1 : U32),
+                ((code * 2 : U32) + bit : U32), (len + 1 : U32), acc, n)
         case 11:
-          match bits:
-            case Nil{}:
-              Fail{(502, "huffman truncated")}
-            case b <> t:
-              x_huff_dec.go(f, 12, t, acc, n, ((code * 2 : U32) + b : U32), len)
+          x_huff_dec.go(f, x_huff_dec.step_phase(code, len), bs, cur, left, code, len, acc, n)
         case 12:
-          match bits:
-            case Nil{}:
-              Fail{(502, "huffman truncated")}
-            case b <> t:
-              x_huff_dec.go(f, 13, t, acc, n, ((code * 2 : U32) + b : U32), len)
-        case 13:
-          match bits:
-            case Nil{}:
-              Fail{(502, "huffman truncated")}
-            case b <> t:
-              x_huff_dec.go(f, 14, t, acc, n, ((code * 2 : U32) + b : U32), len)
-        case 14:
-          match bits:
-            case Nil{}:
-              Fail{(502, "huffman truncated")}
-            case b <> t:
-              +cc = ((code * 2 : U32) + b : U32)
-              x_huff_dec.go(f, x_huff_sym_phase(cc, 5), t, acc, n, cc, 5)
-        case 20:
           Fail{(502, "huffman code")}
-        case 21:
-          +sym = x_huff_at(code, len)
-          +nn = (n + 1 : U32)
-          x_huff_dec.go(f, x_huff_emit_phase(sym, nn), bits, sym <> acc, nn, code, len)
-        case 22:
-          match bits:
+        case 13:
+          match bs:
             case Nil{}:
               Fail{(502, "huffman truncated")}
-            case b <> t:
-              +ln = (len + 1 : U32)
-              +cc = ((code * 2 : U32) + b : U32)
-              x_huff_dec.go(f, x_huff_sym_phase(cc, ln), t, acc, n, cc, ln)
+            case +h <> t:
+              x_huff_dec.go(f, 10, t, U32.shln(h, 24n), 8, code, len, acc, n)
+        case 20:
+          +sym : U32 = x_huff_at(code, len)
+          +nn : U32 = (n + 1 : U32)
+          x_huff_dec.go(f,
+            x_huff_emit.go(U32.is_eq(sym, 256), U32.is_gt(nn, x_max_str())),
+            bs, cur, left, 0, 0, sym <> acc, nn)
         case 30:
           Fail{(502, "huffman eos")}
         case 31:
@@ -1294,8 +1425,7 @@ def x_huff_decode.fuel(+bl: Nat) -> Nat:
   Nat.add(bl, Nat.add(bl, Nat.add(bl, 1n)))
 
 def x_huff_decode(+bs: List<&2, U32>) -> Result<&1, &1, U32 & String, List<&2, U32>>:
-  +bits = x_huff_bits(bs)
-  x_huff_dec.go(x_huff_decode.fuel(HTTP.x_len(bits)), 0, bits, Nil{}, 0, 0, 0)
+  x_huff_dec.go(x_huff_decode.fuel(Nat.mul(8n, HTTP.x_len(bs))), 0, bs, 0, 0, 0, 0, Nil{}, 0)
 
 # HPACK strings (raw or Huffman; cap 65535)
 # -----------------------------------------
@@ -1381,6 +1511,10 @@ def x_str.dec.go(+rest: List<&2, U32>) -> Result<&1, &1, U32 & String, String & 
 
 def x_str.enc(+s: String) -> List<&2, U32>:
   List.append(&2, U32, x_int.enc(0, HTTP.x_str_len32(s)), HTTP.x_str_bytes(s))
+
+# Prepends reverse(x_str.enc(s)) onto a reversed block accumulator.
+def x_str.rev_enc(+s: String, acc: List<&2, U32>) -> List<&2, U32>:
+  HTTP.x_str_rev_push(s, HTTP.x_rev_push(x_int.enc(0, HTTP.x_str_len32(s)), acc))
 
 # Static table 1-61 (RFC 7541 Appendix A; indexed names + full pairs;
 # >61 -> dyn table via x_tab.addr; 0 -> Fail in x_hdr.full)
@@ -1770,13 +1904,21 @@ def x_hdr.after_idx(+b0: U32, +rest: List<&2, U32>, +tab: HTTP.Tab, is_idx: Bool
     case False{}:
       x_hdr.after_incr(b0, rest, tab, U32.is_ge(b0, 64))
 
+def x_hdr.dec_go2(is_fast: Bool, +b0: U32, +rest: List<&2, U32>, +tab: HTTP.Tab) ->
+  Result<&1, &1, U32 & String, HTTP.HdrGot>:
+  match is_fast:
+    case True{}:
+      x_hdr.full.done(x_static.go((b0 - 128 : U32)), rest, tab)
+    case False{}:
+      x_hdr.after_idx(b0, rest, tab, U32.is_ge(b0, 128))
+
 def x_hdr.dec(+bs: List<&2, U32>, +tab: HTTP.Tab) ->
   Result<&1, &1, U32 & String, HTTP.HdrGot>:
   match bs:
     case Nil{}:
       Fail{(400, "hpack eof")}
     case +b0 <> rest:
-      x_hdr.after_idx(b0, rest, tab, U32.is_ge(b0, 128))
+      x_hdr.dec_go2(Bool.and(U32.is_ge(b0, 129), U32.is_le(b0, 189)), b0, rest, tab)
 
 # Header block -> request head (phased loop, fuel-bounded)
 # --------------------------------------------------------
@@ -1993,19 +2135,91 @@ def x_req.hdrs(rh: HTTP.ReqHead) -> List<&2, HTTP.Hdr>:
     case HTTP.ReqHead{method, path, +headers}:
       headers
 
+# The one-pass validation and strip of a request block. The old decode walked
+# the whole header list six times for the rules and once more to strip the
+# pseudo-fields. This scan folds all rules and the regular fields together.
+type ReqScan is Data:
+  ReqScan{is_bad: Bool, headers: List<&2, HTTP.Hdr>}
+
+def x_req.scan.hit(is_hit: Bool, acc: U32) -> U32:
+  match is_hit:
+    case True{}:
+      (acc + 1 : U32)
+    case False{}:
+      acc
+
+def x_req.scan.reg(is_pseudo: Bool, +name: String, +value: String, acc: List<&2, HTTP.Hdr>) -> List<&2, HTTP.Hdr>:
+  match is_pseudo:
+    case True{}:
+      acc
+    case False{}:
+      HTTP.Hdr{name, value} <> acc
+
+def x_req.scan.field(+name: String, +value: String, +seen_regular: Bool, +bad: Bool) -> Bool:
+  Bool.or(bad,
+    Bool.or(x_req.field_bad(name, value),
+      Bool.and(seen_regular, String.starts_with(name, ":"))))
+
+def x_req.scan.counts_go(is_conn: Bool, +nm: U32, +np: U32, +ns: U32, +na: U32) -> Bool:
+  match is_conn:
+    case True{}:
+      Bool.or(Bool.not(x_req.once(nm)), Bool.not(x_req.once(na)))
+    case False{}:
+      Bool.or(Bool.not(x_req.once(nm)),
+        Bool.or(Bool.not(x_req.once(np)),
+          Bool.or(Bool.not(x_req.once(ns)), U32.is_gt(na, 1))))
+
+def x_req.scan.counts_bad(+method: String, +nm: U32, +np: U32, +ns: U32, +na: U32) -> Bool:
+  x_req.scan.counts_go(String.eq(method, "CONNECT"), nm, np, ns, na)
+
+def x_req.scan.go(
+  hs: List<&2, HTTP.Hdr>,
+  +method: String,
+  +seen_regular: Bool,
+  +bad: Bool,
+  +nm: U32,
+  +np: U32,
+  +ns: U32,
+  +na: U32,
+  acc: List<&2, HTTP.Hdr>
+) -> Bool & List<&2, HTTP.Hdr>:
+  match hs:
+    case Nil{}:
+      (Bool.or(bad, x_req.scan.counts_bad(method, nm, np, ns, na)), acc)
+    case HTTP.Hdr{+n, +v} <> t:
+      +is_pseudo : Bool = String.starts_with(n, ":")
+      x_req.scan.go(t,
+        method,
+        Bool.or(seen_regular, Bool.not(is_pseudo)),
+        x_req.scan.field(n, v, seen_regular, bad),
+        x_req.scan.hit(String.eq(n, ":method"), nm),
+        x_req.scan.hit(String.eq(n, ":path"), np),
+        x_req.scan.hit(String.eq(n, ":scheme"), ns),
+        x_req.scan.hit(String.eq(n, ":authority"), na),
+        x_req.scan.reg(is_pseudo, n, v, acc))
+
+def x_req.scan.done(p: Bool & List<&2, HTTP.Hdr>) -> ReqScan:
+  (bad, acc) = p
+  ReqScan{bad, List.reverse(&2, HTTP.Hdr, acc)}
+
+def x_req.scan(+method: String, hs: List<&2, HTTP.Hdr>) -> ReqScan:
+  x_req.scan.done(x_req.scan.go(hs, method, False{}, False{}, 0, 0, 0, 0, Nil{}))
+
 # The checked head: a block that breaks a field rule fails the decode
 # (502, "bad request head"), so the lane closes instead of serving it.
-def x_req.checked_go(bad: Bool, +method: String, +path: String, +headers: List<&2, HTTP.Hdr>, +tab: HTTP.Tab) ->
+def x_req.checked_go(scan: ReqScan, +method: String, +path: String, +tab: HTTP.Tab) ->
   Result<&1, &1, U32 & String, HTTP.ReqHead & HTTP.Tab>:
-  match bad:
-    case True{}:
-      Fail{(502, "bad request head")}
-    case False{}:
-      Done{(HTTP.ReqHead{method, path, x_req.strip(headers)}, tab)}
+  match scan:
+    case ReqScan{+is_bad, +headers}:
+      match is_bad:
+        case True{}:
+          Fail{(502, "bad request head")}
+        case False{}:
+          Done{(HTTP.ReqHead{method, path, headers}, tab)}
 
 def x_req.checked(+method: String, +path: String, +headers: List<&2, HTTP.Hdr>, +tab: HTTP.Tab) ->
   Result<&1, &1, U32 & String, HTTP.ReqHead & HTTP.Tab>:
-  x_req.checked_go(x_req.check(headers, method), method, path, headers, tab)
+  x_req.checked_go(x_req.scan(method, headers), method, path, tab)
 
 # A request head needs :method and :path (RFC 9113 section 8.3.1). A block
 # without them is a decode failure, never a request with empty fields.
@@ -2255,8 +2469,8 @@ def x_block.go(hs: List<&2, HTTP.Hdr>, acc: List<&2, U32>) -> List<&2, U32>:
   match hs:
     case Nil{}:
       HTTP.x_cat(acc)
-    case HTTP.Hdr{n, v} <> t:
-      x_block.go(t, HTTP.x_rev_push(x_lit.enc(n, v), acc))
+    case HTTP.Hdr{+n, +v} <> t:
+      x_block.go(t, x_str.rev_enc(v, x_str.rev_enc(n, 0 <> acc)))
 
 def x_block(hs: List<&2, HTTP.Hdr>) -> List<&2, U32>:
   x_block.go(hs, Nil{})
@@ -2281,22 +2495,10 @@ def x_be32.of(+b0: U32, +b1: U32, +b2: U32, +b3: U32) -> U32:
 
 def x_be32_rd(+pay: List<&2, U32>) -> U32:
   match pay:
-    case Nil{}:
+    case +b0 <> +b1 <> +b2 <> +b3 <> rest:
+      x_be32.of(b0, b1, b2, b3)
+    case _:
       0
-    case +b0 <> r0:
-      match r0:
-        case Nil{}:
-          0
-        case +b1 <> r1:
-          match r1:
-            case Nil{}:
-              0
-            case +b2 <> r2:
-              match r2:
-                case Nil{}:
-                  0
-                case +b3 <> r3:
-                  x_be32.of(b0, b1, b2, b3)
 
 # RFC 9113 section 6.9: the increment field is exactly 4 bytes, so a
 # WINDOW_UPDATE with any other length is a connection error. The value
@@ -2696,32 +2898,12 @@ def x_settings.bad.pick(+id: U32, +v: U32, +rec: U32) -> U32:
     case _:
       rec
 
-def x_settings.bad.walk.go(+pay: List<&2, U32>, bad: U32) -> U32:
+def x_settings.bad.walk.go(+pay: List<&2, U32>, +bad: U32) -> U32:
   match pay:
-    case Nil{}:
+    case +b0 <> +b1 <> +b2 <> +b3 <> +b4 <> +b5 <> rest:
+      x_settings.bad.walk.go(rest, x_settings.bad.pick((b0 * 256 + b1 : U32), (b2 * 16777216 + b3 * 65536 + b4 * 256 + b5 : U32), bad))
+    case _:
       bad
-    case +b0 <> r0:
-      match r0:
-        case Nil{}:
-          bad
-        case +b1 <> r1:
-          match r1:
-            case Nil{}:
-              bad
-            case +b2 <> r2:
-              match r2:
-                case Nil{}:
-                  bad
-                case +b3 <> r3:
-                  match r3:
-                    case Nil{}:
-                      bad
-                    case +b4 <> r4:
-                      match r4:
-                        case Nil{}:
-                          bad
-                        case +b5 <> rest:
-                          x_settings.bad.walk.go(rest, x_settings.bad.pick((b0 * 256 + b1 : U32), (b2 * 16777216 + b3 * 65536 + b4 * 256 + b5 : U32), bad))
 
 def x_settings.bad.walk(+pay: List<&2, U32>) -> U32:
   x_settings.bad.walk.go(pay, 0)
@@ -2948,6 +3130,21 @@ def x_chunk_pos(+chunk: U32) -> Bool:
 def x_split_batch() -> Nat:
   64n
 
+# One send chunk with its byte length, so the flow pump never walks a
+# 16 KiB chunk to learn its size.
+type CChunk is Data:
+  CChunk{body: List<&2, U32>, len: U32}
+
+def x_cchunk_body(c: CChunk) -> List<&2, U32>:
+  match c:
+    case CChunk{+body, len}:
+      body
+
+def x_cchunk_len(c: CChunk) -> U32:
+  match c:
+    case CChunk{body, +len}:
+      len
+
 # One chunk: the first k cells of the body, reversed and put in order, and
 # the rest of the body.
 @unsafe
@@ -2991,37 +3188,77 @@ def x_chunks.go(+body: List<&2, U32>, left: Nat, acc: List<&2, List<&2, U32>>) -
 def x_chunks(+left: Nat, +body: List<&2, U32>) -> List<&2, List<&2, U32>>:
   x_chunks.go(body, left, Nil{})
 
+# One chunk of at most k cells, with its exact count in the same pass.
+@unsafe
+def x_chunks.take_n(body: List<&2, U32>, k: Nat, acc: List<&2, U32>, n: U32) -> List<&2, U32> & List<&2, U32> & U32:
+  match body k:
+    case _ 0n:
+      (List.reverse(&2, U32, acc), body, n)
+    case Nil{} _:
+      (List.reverse(&2, U32, acc), Nil{}, n)
+    case h <> t 1n+p:
+      x_chunks.take_n(t, p, h <> acc, (n + 1 : U32))
+
+# The length of the rest chunk, capped at x_max_send() + 1: a longer rest
+# only needs to know that it must be split.
+def x_chunks.rest_len(+rest: List<&2, U32>) -> U32:
+  HTTP.x_len_upto((x_max_send() + 1 : U32), rest)
+
+@unsafe
+def x_chunks.sized.fin(+rest: List<&2, U32>, acc: List<&2, CChunk>) -> List<&2, CChunk>:
+  match rest:
+    case Nil{}:
+      List.reverse(&2, CChunk, acc)
+    case _:
+      List.reverse(&2, CChunk, CChunk{rest, x_chunks.rest_len(rest)} <> acc)
+
+@unsafe
+def x_chunks.sized.step(chunked: List<&2, U32> & List<&2, U32> & U32, left: Nat, acc: List<&2, CChunk>) -> List<&2, CChunk>:
+  (chunk, rest, len) = chunked
+  x_chunks.sized.go(rest, left, CChunk{chunk, len} <> acc)
+
+@unsafe
+def x_chunks.sized.go(+body: List<&2, U32>, left: Nat, acc: List<&2, CChunk>) -> List<&2, CChunk>:
+  match body left:
+    case _ 0n:
+      x_chunks.sized.fin(body, acc)
+    case Nil{} _:
+      List.reverse(&2, CChunk, acc)
+    case h <> t 1n+p:
+      x_chunks.sized.step(x_chunks.take_n(body, U32.to_nat(x_max_send()), Nil{}, 0), p, acc)
+
+# The chunks of the first `left` chunks, each carrying its byte length.
+def x_chunks_sized(+left: Nat, +body: List<&2, U32>) -> List<&2, CChunk>:
+  x_chunks.sized.go(body, left, Nil{})
+
 # The split question of the pump: a chunk that holds more than one frame.
 # Such a chunk is a batch remainder, and the pump splits it before it
 # walks the length (TASK-063 phase 12).
 def x_chunk_long(chunk: List<&2, U32>) -> Bool:
   HTTP.x_has_at_least((x_max_send() + 1 : U32), chunk)
 
-# One pump turn for the head chunk. Only the last element of a batch can
-# hold more than one frame: every batch chunk but the rest chunk has
-# x_max_send() bytes, and a partial send puts a short rest at the head with
-# a list behind it, so the probe runs once per batch and not per turn
-# (TASK-063 phase 12).
+# One pump turn for the head chunk. The length rides in the chunk, so the
+# pump never walks a 16 KiB body to learn its size.
 @unsafe
-def x_flow.head(t: List<&2, List<&2, U32>>, +h: List<&2, U32>, s4: Socket, +sid: U32, +cw: U32, +sw: U32, +piw: U32, +buf: List<&2, U32>, +cl: U32, +ful: U32, +pay2: List<&2, U32>, ok: Bool, +sid2p: U32, +seed: List<&2, U32>, +pdc: U32) ->
+def x_flow.head(t: List<&2, CChunk>, +h: CChunk, s4: Socket, +sid: U32, +cw: U32, +sw: U32, +piw: U32, +buf: List<&2, U32>, +cl: U32, +ful: U32, +pay2: List<&2, U32>, ok: Bool, +sid2p: U32, +seed: List<&2, U32>, +pdc: U32) ->
   IO(Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32 & U32):
   match t:
     case Nil{}:
-      x_flow.tail(x_chunk_long(h), h, Nil{}, s4, sid, cw, sw, piw, buf, cl, ful, pay2, ok, sid2p, seed, pdc)
+      x_flow.tail(U32.is_gt(x_cchunk_len(h), x_max_send()), h, Nil{}, s4, sid, cw, sw, piw, buf, cl, ful, pay2, ok, sid2p, seed, pdc)
     case _:
-      +blen : U32 = HTTP.x_len32(h)
+      +blen : U32 = x_cchunk_len(h)
       x_send_data_flow(5, (s4, HTTP.GotErr{0, "next"}), sid, h <> t, cw, sw, piw, buf, cl, blen, Nil{}, x_chunk_pos(x_chunk_of(cw, sw, blen)), sid2p, seed, pdc)
 
 # The last element of a batch: a rest chunk past one frame is split into a
 # new batch, and a short chunk goes to phase 5 with its length.
 @unsafe
-def x_flow.tail(long: Bool, +h: List<&2, U32>, +t: List<&2, List<&2, U32>>, s4: Socket, +sid: U32, +cw: U32, +sw: U32, +piw: U32, +buf: List<&2, U32>, +cl: U32, +ful: U32, +pay2: List<&2, U32>, ok: Bool, +sid2p: U32, +seed: List<&2, U32>, +pdc: U32) ->
+def x_flow.tail(long: Bool, +h: CChunk, +t: List<&2, CChunk>, s4: Socket, +sid: U32, +cw: U32, +sw: U32, +piw: U32, +buf: List<&2, U32>, +cl: U32, +ful: U32, +pay2: List<&2, U32>, ok: Bool, +sid2p: U32, +seed: List<&2, U32>, +pdc: U32) ->
   IO(Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32 & U32):
   match long:
     case True{}:
-      x_send_data_flow(4, (s4, HTTP.GotErr{0, "next"}), sid, List.append(&2, List<&2, U32>, x_chunks(x_split_batch(), h), t), cw, sw, piw, buf, cl, ful, pay2, ok, sid2p, seed, pdc)
+      x_send_data_flow(4, (s4, HTTP.GotErr{0, "next"}), sid, List.append(&2, CChunk, x_chunks_sized(x_split_batch(), x_cchunk_body(h)), t), cw, sw, piw, buf, cl, ful, pay2, ok, sid2p, seed, pdc)
     case False{}:
-      +blen : U32 = HTTP.x_len32(h)
+      +blen : U32 = x_cchunk_len(h)
       x_send_data_flow(5, (s4, HTTP.GotErr{0, "next"}), sid, h <> t, cw, sw, piw, buf, cl, blen, Nil{}, x_chunk_pos(x_chunk_of(cw, sw, blen)), sid2p, seed, pdc)
 
 # Peer SETTINGS ledger (mold h2_settings.iw_of): current INITIAL_WINDOW_SIZE
@@ -3046,30 +3283,10 @@ def x_settings.iw_delta_go(+old: U32, +iw: U32, +sw: U32) -> U32:
 # holds no entry of that id.
 def x_settings.u32_of(+id: U32, +pay: List<&2, U32>, +cur: U32) -> U32:
   match pay:
-    case Nil{}:
+    case +b0 <> +b1 <> +b2 <> +b3 <> +b4 <> +b5 <> rest:
+      x_settings.u32_of(id, rest, x_pick(U32.is_eq((b0 * 256 + b1 : U32), id), (b2 * 16777216 + b3 * 65536 + b4 * 256 + b5 : U32), cur))
+    case _:
       cur
-    case +b0 <> r0:
-      match r0:
-        case Nil{}:
-          cur
-        case +b1 <> r1:
-          match r1:
-            case Nil{}:
-              cur
-            case +b2 <> r2:
-              match r2:
-                case Nil{}:
-                  cur
-                case +b3 <> r3:
-                  match r3:
-                    case Nil{}:
-                      cur
-                    case +b4 <> r4:
-                      match r4:
-                        case Nil{}:
-                          cur
-                        case +b5 <> rest:
-                          x_settings.u32_of(id, rest, x_pick(U32.is_eq((b0 * 256 + b1 : U32), id), (b2 * 16777216 + b3 * 65536 + b4 * 256 + b5 : U32), cur))
 
 def x_settings.iw_of(+pay: List<&2, U32>, +cur: U32) -> U32:
   x_settings.u32_of(4, pay, cur)
@@ -3238,10 +3455,11 @@ def x_pdc.count.go(+b: List<&2, U32>, acc: U32) -> U32:
   match b:
     case Nil{}:
       acc
-    case _:
-      +len : U32 = x_frame.len3(x_frame_of.at_i(b, 0), x_frame_of.at_i(b, 1), x_frame_of.at_i(b, 2))
-      +typ : U32 = x_frame_of.at_i(b, 3)
+    case +l0 <> +l1 <> +l2 <> +typ <> rest:
+      +len : U32 = x_frame.len3(l0, l1, l2)
       x_pdc.count.go(HTTP.x_drop32((9 + len : U32), b), U32.add(acc, x_pdc.one(typ)))
+    case _:
+      acc
 
 def x_pdc.count(+b: List<&2, U32>) -> U32:
   x_pdc.count.go(b, 0)
@@ -3252,7 +3470,7 @@ def x_flow_pay(+typ: U32, +pdc: U32) -> Bool:
   Bool.and(U32.is_eq(typ, x_t_data()), Bool.not(x_pdc.paid(pdc)))
 
 @unsafe
-def x_send_data_flow(+phase: U32, got: Socket & HTTP.Got, +sid: U32, +chunks: List<&2, List<&2, U32>>, +cw: U32, +sw: U32, +piw: U32, +buf: List<&2, U32>, +cl: U32, +ful: U32, +pay2: List<&2, U32>, +ok: Bool, +sid2p: U32, +seed: List<&2, U32>, +pdc: U32) ->
+def x_send_data_flow(+phase: U32, got: Socket & HTTP.Got, +sid: U32, +chunks: List<&2, CChunk>, +cw: U32, +sw: U32, +piw: U32, +buf: List<&2, U32>, +cl: U32, +ful: U32, +pay2: List<&2, U32>, +ok: Bool, +sid2p: U32, +seed: List<&2, U32>, +pdc: U32) ->
   IO(Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32 & U32):
   match phase:
     case 0:
@@ -3504,14 +3722,14 @@ def x_flow_part(full: Bool, +chunk: U32, +h: List<&2, U32>) -> List<&2, U32>:
 
 # The chunks left after this turn: the tail when the head went whole, the
 # rest of the head in front of the tail when it went in part.
-def x_flow_rest(full: Bool, +chunk: U32, +h: List<&2, U32>, +t: List<&2, List<&2, U32>>) -> List<&2, List<&2, U32>>:
+def x_flow_rest(full: Bool, +chunk: U32, +h: CChunk, +t: List<&2, CChunk>) -> List<&2, CChunk>:
   match full:
     case True{}:
       t
     case False{}:
-      HTTP.x_drop32(chunk, h) <> t
+      CChunk{HTTP.x_drop32(chunk, x_cchunk_body(h)), (x_cchunk_len(h) - chunk : U32)} <> t
 
-def x_flow.chunker(got: Socket & HTTP.Got, +sid: U32, +chunks: List<&2, List<&2, U32>>, +cw: U32, +sw: U32, +piw: U32, +buf: List<&2, U32>, +cl: U32, +ful: U32, +pay2: List<&2, U32>, ok: Bool, +sid2p: U32, +seed: List<&2, U32>, +pdc: U32) ->
+def x_flow.chunker(got: Socket & HTTP.Got, +sid: U32, +chunks: List<&2, CChunk>, +cw: U32, +sw: U32, +piw: U32, +buf: List<&2, U32>, +cl: U32, +ful: U32, +pay2: List<&2, U32>, ok: Bool, +sid2p: U32, +seed: List<&2, U32>, +pdc: U32) ->
   IO(Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32 & U32):
   (s5, g5) = got
   match chunks:
@@ -3522,14 +3740,14 @@ def x_flow.chunker(got: Socket & HTTP.Got, +sid: U32, +chunks: List<&2, List<&2,
         case True{}:
           +chunk : U32 = x_chunk_of(cw, sw, ful)
           do IO<Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32 & U32>:
-            sent : Socket & Result<&1, &1, U32 & String, Unit> <- x_send_frame_len(s5, x_t_data(), 0, sid, x_flow_part(U32.is_eq(chunk, ful), chunk, h), chunk)
+            sent : Socket & Result<&1, &1, U32 & String, Unit> <- x_send_frame_len(s5, x_t_data(), 0, sid, x_flow_part(U32.is_eq(chunk, ful), chunk, x_cchunk_body(h)), chunk)
             x_send_data_flow(6, x_flow_sent(sent), sid, x_flow_rest(U32.is_eq(chunk, ful), chunk, h, t), (cw - chunk : U32), (sw - chunk : U32), piw, buf, 0, 0, Nil{}, True{}, sid2p, seed, pdc)
         case False{}:
           do IO<Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32 & U32>:
             got2 : Socket & HTTP.Got <- x_read_frame(s5, buf)
             x_send_data_flow(9, got2, sid, h <> t, cw, sw, piw, buf, cl, ful, pay2, ok, sid2p, seed, pdc)
 
-def x_flow.reste(got: Socket & HTTP.Got, +sid: U32, +chunks: List<&2, List<&2, U32>>, +cw: U32, +sw: U32, +piw: U32, +buf: List<&2, U32>, +cl: U32, +ful: U32, +pay2: List<&2, U32>, +ok: Bool, +sid2p: U32, +seed: List<&2, U32>, +pdc: U32) ->
+def x_flow.reste(got: Socket & HTTP.Got, +sid: U32, +chunks: List<&2, CChunk>, +cw: U32, +sw: U32, +piw: U32, +buf: List<&2, U32>, +cl: U32, +ful: U32, +pay2: List<&2, U32>, +ok: Bool, +sid2p: U32, +seed: List<&2, U32>, +pdc: U32) ->
   IO(Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32 & U32):
   (s6, g6) = got
   match chunks:
@@ -3541,7 +3759,7 @@ def x_flow.reste(got: Socket & HTTP.Got, +sid: U32, +chunks: List<&2, List<&2, U
       x_send_data_flow(0, (s6, HTTP.GotErr{0, "next"}), sid, b <> r, cw, sw, piw, buf, 0, 0, Nil{}, True{}, sid2p, seed, pdc)
 
 @unsafe
-def x_flow.do_act(got: Socket & HTTP.Got, +sid: U32, +chunks: List<&2, List<&2, U32>>, +cw: U32, +sw: U32, +piw: U32, +buf: List<&2, U32>, +cl: U32, +sid2p: U32, +pay2: List<&2, U32>, +seed: List<&2, U32>, +pdc: U32) ->
+def x_flow.do_act(got: Socket & HTTP.Got, +sid: U32, +chunks: List<&2, CChunk>, +cw: U32, +sw: U32, +piw: U32, +buf: List<&2, U32>, +cl: U32, +sid2p: U32, +pay2: List<&2, U32>, +seed: List<&2, U32>, +pdc: U32) ->
   IO(Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32 & U32):
   (s, g) = got
   match cl:
@@ -3566,7 +3784,7 @@ def x_flow.do_act(got: Socket & HTTP.Got, +sid: U32, +chunks: List<&2, List<&2, 
 # the cap sends the flow-control error and stops the send, so no DATA goes
 # out after it (RFC 9113 section 6.9.1).
 @unsafe
-def x_flow.wu_go(fits: Bool, got: Socket & HTTP.Got, +sid: U32, +chunks: List<&2, List<&2, U32>>, +cw: U32, +sw: U32, +piw: U32, +buf: List<&2, U32>, +sid2p: U32, +inc: U32, +seed: List<&2, U32>, +pdc: U32) ->
+def x_flow.wu_go(fits: Bool, got: Socket & HTTP.Got, +sid: U32, +chunks: List<&2, CChunk>, +cw: U32, +sw: U32, +piw: U32, +buf: List<&2, U32>, +sid2p: U32, +inc: U32, +seed: List<&2, U32>, +pdc: U32) ->
   IO(Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32 & U32):
   match fits:
     case True{}:
@@ -3579,7 +3797,7 @@ def x_flow.wu_go(fits: Bool, got: Socket & HTTP.Got, +sid: U32, +chunks: List<&2
         IO.pure(Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32 & U32, x_flow_win_bad(x_flow_sent(sent), seed, cw, pdc))
 
 @unsafe
-def x_flow.wu(got: Socket & HTTP.Got, +sid: U32, +chunks: List<&2, List<&2, U32>>, +cw: U32, +sw: U32, +piw: U32, +buf: List<&2, U32>, +sid2p: U32, +inc: U32, ok: Bool, +seed: List<&2, U32>, +pdc: U32) ->
+def x_flow.wu(got: Socket & HTTP.Got, +sid: U32, +chunks: List<&2, CChunk>, +cw: U32, +sw: U32, +piw: U32, +buf: List<&2, U32>, +sid2p: U32, +inc: U32, ok: Bool, +seed: List<&2, U32>, +pdc: U32) ->
   IO(Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32 & U32):
   match ok:
     case True{}:
@@ -3604,7 +3822,7 @@ def x_send_data_start.go(sock: Socket, +sid: U32, +body: List<&2, U32>, single: 
         sent : Socket & Result<&1, &1, U32 & String, Unit> <- x_send_data_frame(sock, sid, body)
         IO.pure(Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32 & U32, x_flow_keep(sent, buf, (cw - HTTP.x_len32(body) : U32), pdc))
     case False{}:
-      x_send_data_flow(0, (sock, HTTP.GotErr{0, "next"}), sid, x_chunks(x_split_batch(), body), cw, sw, piw, buf, 0, 0, Nil{}, True{}, 0, Nil{}, pdc)
+      x_send_data_flow(0, (sock, HTTP.GotErr{0, "next"}), sid, x_chunks_sized(x_split_batch(), body), cw, sw, piw, buf, 0, 0, Nil{}, True{}, 0, Nil{}, pdc)
 
 # The single-frame lane question: the body fits one DATA frame and the
 # caller's connection window covers it. The lane writes the whole body at
@@ -3801,28 +4019,51 @@ def httpx.ack_ping(got: Socket & HTTP.Got, +payload: List<&2, U32>) -> IO(Socket
     sent : Socket & Result<&1, &1, U32 & String, Unit> <- x_send_frame(s, x_t_ping(), x_f_ack(), 0, payload)
     IO.pure(Socket & HTTP.Got, httpx.sent(sent))
 
+# Prepends one DATA payload as a rope leaf. An empty payload adds no leaf.
+def httpx.rope_leaf(+payload: List<&2, U32>, +len: U32, rope: List<&2, HTTP.Bytes>) -> List<&2, HTTP.Bytes>:
+  match payload:
+    case Nil{}:
+      rope
+    case _:
+      HTTP.Bytes{payload, len, True{}, False{}} <> rope
+
+# The flat body of a slot, in wire order. The slot keeps leaves in reverse
+# wire order, so the flatten reverses the leaf list once.
 def httpx.body_of(st: HTTP.St) -> List<&2, U32>:
   match st:
     case HTTP.St{head, +body, sid, n}:
-      body
+      HTTP.x_rope_join(body)
 
 def httpx.req_of(+rh: HTTP.ReqHead, +body: List<&2, U32>) -> HTTP.Request:
   match rh:
     case HTTP.ReqHead{+method, +path, +headers}:
       HTTP.Request{method, path, headers, HTTP.body_flat(body)}
 
+# The body of a slot plus the payload of its last DATA frame. The rope is
+# built without a copy and reversed once into wire order.
+def httpx.req_body(+body: List<&2, HTTP.Bytes>, +n: U32, +payload: List<&2, U32>, +plen: U32) -> HTTP.Body:
+  HTTP.body_rope(httpx.rope_leaf(payload, plen, body), (n + plen : U32))
+
 # Request straight from the slot, no +rh/+body. Thin projection style:
-# the caller holds one reusable Taken bind.
-def httpx.req_of_st(st: HTTP.St, +payload: List<&2, U32>) -> HTTP.Request:
+# the caller holds one reusable Taken bind. req_of_st_len carries the
+# payload length the DATA dispatch already measured; req_of_st is the
+# wrapper for a caller that has only the bytes.
+def httpx.req_with(head: Maybe<&2, HTTP.SlotHead>, +req_body: HTTP.Body) -> HTTP.Request:
+  match head:
+    case Some{HTTP.SlotReq{+rh}}:
+      match rh:
+        case HTTP.ReqHead{+method, +path, +headers}:
+          HTTP.Request{method, path, headers, req_body}
+    case _:
+      HTTP.Request{"", "", Nil{}, req_body}
+
+def httpx.req_of_st_len(st: HTTP.St, +payload: List<&2, U32>, +plen: U32) -> HTTP.Request:
   match st:
-    case HTTP.St{head, +body, +sid, n}:
-      match head:
-        case Some{HTTP.SlotReq{+rh}}:
-          match rh:
-            case HTTP.ReqHead{+method, +path, +headers}:
-              HTTP.Request{method, path, headers, HTTP.body_flat(HTTP.x_cat(HTTP.x_rev_push(payload, body)))}
-        case _:
-          HTTP.Request{"", "", Nil{}, HTTP.body_flat(HTTP.x_cat(HTTP.x_rev_push(payload, body)))}
+    case HTTP.St{+head, +body, +sid, +n}:
+      httpx.req_with(head, httpx.req_body(body, n, payload, plen))
+
+def httpx.req_of_st(st: HTTP.St, +payload: List<&2, U32>) -> HTTP.Request:
+  httpx.req_of_st_len(st, payload, HTTP.x_len32(payload))
 
 def ledger.no_slots() -> List<&2, HTTP.St>:
   Nil{}
@@ -3874,6 +4115,48 @@ def ledger.hdrs_go(slots: List<&2, HTTP.St>, is_same: Bool, +wanted: U32, +head:
 
 def ledger.hdrs(slots: List<&2, HTTP.St>, +wanted: U32) -> List<&2, HTTP.Hdr>:
   ledger.hdrs_go(slots, False{}, wanted, None{})
+
+# One lookup answers the three facts the DATA dispatch needs: the slot
+# exists, its body byte count and its request headers. The old dispatch
+# walked the ledger four times for the same stream.
+type SlotInfo is Data:
+  SlotInfo{is_found: Bool, n: U32, hs: List<&2, HTTP.Hdr>}
+
+def ledger.slot_info.st(st: HTTP.St) -> SlotInfo:
+  match st:
+    case HTTP.St{+head, body, sid, +n}:
+      SlotInfo{True{}, n, ledger.hdrs_head(head)}
+
+def ledger.slot_info.go(xs: List<&2, HTTP.St>, +sid: U32, +st0: HTTP.St, is_same: Bool) -> SlotInfo:
+  match xs is_same:
+    case _ True{}:
+      ledger.slot_info.st(st0)
+    case Nil{} False{}:
+      SlotInfo{False{}, 0, Nil{}}
+    case +st <> t False{}:
+      ledger.slot_info.go(t, sid, st, x_same_sid(st, sid))
+
+def ledger.slot_info(slots: List<&2, HTTP.St>, +sid: U32) -> SlotInfo:
+  match slots:
+    case Nil{}:
+      SlotInfo{False{}, 0, Nil{}}
+    case +st <> t:
+      ledger.slot_info.go(t, sid, st, x_same_sid(st, sid))
+
+def ledger.si_has(si: SlotInfo) -> Bool:
+  match si:
+    case SlotInfo{+is_found, n, hs}:
+      is_found
+
+def ledger.si_n(si: SlotInfo) -> U32:
+  match si:
+    case SlotInfo{is_found, +n, hs}:
+      n
+
+def ledger.si_hs(si: SlotInfo) -> List<&2, HTTP.Hdr>:
+  match si:
+    case SlotInfo{is_found, n, +hs}:
+      hs
 
 def ledger.n_of.go(xs: List<&2, HTTP.St>, +sid: U32, acc: U32) -> U32:
   match xs:
@@ -3977,7 +4260,7 @@ def ledger.taken_st(p: HTTP.Taken) -> HTTP.St:
     case HTTP.Taken{slots, +st}:
       st
 
-# DATA continue: keep the slot with the pushed rev-body, hp-less.
+# DATA continue: keep the slot with one more rope leaf, hp-less.
 def ledger.data_cont_slots(p: HTTP.Taken, +payload: List<&2, U32>, +len: U32) -> List<&2, HTTP.St>:
   match p:
     case HTTP.Taken{+rest, st}:
@@ -3985,17 +4268,72 @@ def ledger.data_cont_slots(p: HTTP.Taken, +payload: List<&2, U32>, +len: U32) ->
         case HTTP.St{head, +body, +sid, +n}:
           match head:
             case None{}:
-              ((HTTP.St{Some{HTTP.SlotReq{HTTP.ReqHead{"", "", Nil{}}}}, HTTP.x_rev_push(payload, body), sid, (n + len : U32)} <> rest))
+              ((HTTP.St{Some{HTTP.SlotReq{HTTP.ReqHead{"", "", Nil{}}}}, httpx.rope_leaf(payload, len, body), sid, (n + len : U32)} <> rest))
             case Some{+sh}:
-              ((HTTP.St{Some{sh}, HTTP.x_rev_push(payload, body), sid, (n + len : U32)} <> rest))
+              ((HTTP.St{Some{sh}, httpx.rope_leaf(payload, len, body), sid, (n + len : U32)} <> rest))
 
-# CONTINUATION fragment: head stays None, rev-body grows.
+# CONTINUATION fragment: head stays None, rope grows one leaf.
 def ledger.frag_cont_slots(p: HTTP.Taken, +payload: List<&2, U32>) -> List<&2, HTTP.St>:
   match p:
     case HTTP.Taken{+rest, st}:
       match st:
         case HTTP.St{head, +body, +sid, n}:
-          ((HTTP.St{None{}, HTTP.x_rev_push(payload, body), sid, n} <> rest))
+          ((HTTP.St{None{}, httpx.rope_leaf(payload, HTTP.x_len32(payload), body), sid, n} <> rest))
+
+# In-place slot updates: keep the slot at its position and rebuild only the
+# spine before it. The old take_del + prepend rebuilt the whole ledger list
+# for every DATA frame.
+def ledger.next_same(xs: List<&2, HTTP.St>, +sid: U32) -> Bool:
+  match xs:
+    case Nil{}:
+      False{}
+    case +h <> _:
+      x_same_sid(h, sid)
+
+def ledger.data_add.hit(st: HTTP.St, +payload: List<&2, U32>, +len: U32) -> HTTP.St:
+  match st:
+    case HTTP.St{head, +body, +sid, +n}:
+      match head:
+        case None{}:
+          HTTP.St{Some{HTTP.SlotReq{HTTP.ReqHead{"", "", Nil{}}}}, httpx.rope_leaf(payload, len, body), sid, (n + len : U32)}
+        case Some{+sh}:
+          HTTP.St{Some{sh}, httpx.rope_leaf(payload, len, body), sid, (n + len : U32)}
+
+def ledger.data_add.cat(+rev: List<&2, HTTP.St>, +tail: List<&2, HTTP.St>) -> List<&2, HTTP.St>:
+  match rev:
+    case Nil{}:
+      tail
+    case h <> t:
+      ledger.data_add.cat(t, h <> tail)
+
+def ledger.data_add.go(xs: List<&2, HTTP.St>, +sid: U32, +payload: List<&2, U32>, +len: U32, acc: List<&2, HTTP.St>, is_same: Bool) -> List<&2, HTTP.St>:
+  match xs is_same:
+    case Nil{} _:
+      List.reverse(&2, HTTP.St, acc)
+    case (+st <> +t) True{}:
+      ledger.data_add.cat(acc, ledger.data_add.hit(st, payload, len) <> t)
+    case (+st <> +t) False{}:
+      ledger.data_add.go(t, sid, payload, len, st <> acc, ledger.next_same(t, sid))
+
+def ledger.data_add(+xs: List<&2, HTTP.St>, +sid: U32, +payload: List<&2, U32>, +len: U32) -> List<&2, HTTP.St>:
+  ledger.data_add.go(xs, sid, payload, len, Nil{}, ledger.next_same(xs, sid))
+
+def ledger.frag_add.hit(st: HTTP.St, +payload: List<&2, U32>, +len: U32) -> HTTP.St:
+  match st:
+    case HTTP.St{head, +body, +sid, n}:
+      HTTP.St{None{}, httpx.rope_leaf(payload, len, body), sid, n}
+
+def ledger.frag_add.go(xs: List<&2, HTTP.St>, +sid: U32, +payload: List<&2, U32>, +len: U32, acc: List<&2, HTTP.St>, is_same: Bool) -> List<&2, HTTP.St>:
+  match xs is_same:
+    case Nil{} _:
+      List.reverse(&2, HTTP.St, acc)
+    case (+st <> +t) True{}:
+      ledger.data_add.cat(acc, ledger.frag_add.hit(st, payload, len) <> t)
+    case (+st <> +t) False{}:
+      ledger.frag_add.go(t, sid, payload, len, st <> acc, ledger.next_same(t, sid))
+
+def ledger.frag_add(+xs: List<&2, HTTP.St>, +sid: U32, +payload: List<&2, U32>, +len: U32) -> List<&2, HTTP.St>:
+  ledger.frag_add.go(xs, sid, payload, len, Nil{}, ledger.next_same(xs, sid))
 
 def ledger.put(slots: List<&2, HTTP.St>, +st: HTTP.St) -> List<&2, HTTP.St>:
   st <> ledger.del(slots, httpx.sid_of(st))
@@ -4384,6 +4722,49 @@ def x_wu.stray_cpend_skip(is_paid: Bool, cpend: U32, +flen: U32, is_end: Bool) -
       cpend
     case False{}:
       x_wu.stray_cpend(cpend, flen, is_end)
+
+# One receive-credit step: the WINDOW_UPDATE bytes, the new connection
+# pending and the new stream ledger. The old loop asked three helpers and
+# walked the spend ledger twice for the same stream.
+type WuStep is Data:
+  WuStep{bytes: List<&2, U32>, cpend: U32, spend: List<&2, Pnd>}
+
+def x_wu.step_bytes(s: WuStep) -> List<&2, U32>:
+  match s:
+    case WuStep{+bytes, cpend, spend}:
+      bytes
+
+def x_wu.step_cpend(s: WuStep) -> U32:
+  match s:
+    case WuStep{bytes, +cpend, spend}:
+      cpend
+
+def x_wu.step_spend(s: WuStep) -> List<&2, Pnd>:
+  match s:
+    case WuStep{bytes, cpend, +spend}:
+      spend
+
+def x_wu.step.go(is_paid: Bool, +cpend: U32, +spend: List<&2, Pnd>, +flen: U32, +sid: U32, +is_end: Bool) -> WuStep:
+  match is_paid:
+    case True{}:
+      +cp1 : U32 = cpend
+      +fc : Bool = x_wu.flush_cp(cp1, is_end)
+      WuStep{
+        x_wu.build(fc, False{}, cp1, sid, 0),
+        x_wu.reset_cp(fc, cp1),
+        x_wu.spend_skip(True{}, spend, sid, 0, is_end)}
+    case False{}:
+      +cp1 : U32 = (cpend + flen : U32)
+      +sp1 : U32 = (x_wu.of(spend, sid) + flen : U32)
+      +fc : Bool = x_wu.flush_cp(cp1, is_end)
+      +fs : Bool = x_wu.flush_sp(sp1, is_end)
+      WuStep{
+        x_wu.build(fc, fs, cp1, sid, sp1),
+        x_wu.reset_cp(fc, cp1),
+        x_wu.spend_set(fs, spend, sid, is_end, sp1)}
+
+def x_wu.step(is_paid: Bool, cpend: U32, spend: List<&2, Pnd>, +sid: U32, +flen: U32, +is_end: Bool) -> WuStep:
+  x_wu.step.go(is_paid, cpend, spend, flen, sid, is_end)
 
 def x_send_rst(sock: Socket, +sid: U32, +code: U32) ->
   IO(Socket & Result<&1, &1, U32 & String, Unit>):
@@ -4784,9 +5165,10 @@ def client.loop.sendfail(sent: Socket & Result<&1, &1, U32 & String, Unit>) ->
     case Done{u}:
       IO.pure(Socket & Result<&1, &1, U32 & String, CRes>, (s, Fail{(502, "continuation")}))
 
-# The body of the buffered form: the final head and the reversed body.
+# The body of the buffered form: the final head and the rope of DATA
+# payloads in reverse wire order.
 type Sink is Data:
-  Sink{head: HTTP.Head, rev: List<&2, U32>}
+  Sink{head: HTTP.Head, rev: List<&2, HTTP.Bytes>}
 
 # The one answer of the client loop, in every mode: the HPACK table the
 # next request decodes against (TASK-058 phase 1), the body byte count,
@@ -4801,19 +5183,20 @@ type CRes is Data:
 # act + the body being built + the collect flag ride in one Data: the
 # checker refuses a second match after a tuple destructure.
 type Act is Data:
-  Act{act: U32, rev: List<&2, U32>, collect: Bool}
+  Act{act: U32, rev: List<&2, HTTP.Bytes>, collect: Bool}
 
 def client.sink.resp(sink: Sink) -> HTTP.Response:
   match sink:
     case Sink{head, rev}:
       match head:
         case HTTP.Head{+status, +headers}:
-          HTTP.Response{status, headers, HTTP.x_cat(rev)}
+          HTTP.Response{status, headers,
+            HTTP.x_rope_join(rev)}
 
-def client.loop.push(is_on: Bool, +payload: List<&2, U32>, +rev: List<&2, U32>) -> List<&2, U32>:
+def client.loop.push(is_on: Bool, +payload: List<&2, U32>, +flags: U32, +flen: U32, +rev: List<&2, HTTP.Bytes>) -> List<&2, HTTP.Bytes>:
   match is_on:
     case True{}:
-      HTTP.x_rev_push(payload, rev)
+      httpx.rope_leaf(x_data_body(payload, flags), x_data_len(payload, flags, flen), rev)
     case False{}:
       rev
 
@@ -4835,7 +5218,7 @@ def client.loop.win_bad(got: Socket & HTTP.Got) ->
     sent : Socket & Result<&1, &1, U32 & String, Unit> <- x_send_goaway(s, 0, x_h2_err.flow())
     client.loop.fail_t(x_flow_sent(sent), 502, "window overflow")
 
-def client.loop.done_t(got: Socket & HTTP.Got, +total: U32, +fins: U32, +slots: List<&2, HTTP.St>, +cw: U32, +piw: U32, +tab: HTTP.Tab, +head: HTTP.Head, +rev: List<&2, U32>) ->
+def client.loop.done_t(got: Socket & HTTP.Got, +total: U32, +fins: U32, +slots: List<&2, HTTP.St>, +cw: U32, +piw: U32, +tab: HTTP.Tab, +head: HTTP.Head, +rev: List<&2, HTTP.Bytes>) ->
   IO(Socket & Result<&1, &1, U32 & String, CRes>):
   (s, g) = got
   IO.pure(Socket & Result<&1, &1, U32 & String, CRes>,
@@ -4925,6 +5308,27 @@ def client.loop.st_set_piw(+st: HTTP.CliSt, +piw: U32) -> HTTP.CliSt:
 def client.loop.st_after(+st: HTTP.CliSt, +tab: HTTP.Tab, +cw: U32, +piw: U32) -> HTTP.CliSt:
   client.loop.st_set_piw(client.loop.st_set_cw(client.loop.next_st(st, tab), cw), piw)
 
+def ledger.rope_add.hit(st: HTTP.St, +payload: List<&2, U32>, +len: U32) -> HTTP.St:
+  match st:
+    case HTTP.St{head, +body, +sid, n}:
+      match head:
+        case None{}:
+          HTTP.St{Some{HTTP.SlotResp{HTTP.Head{0, Nil{}}}}, httpx.rope_leaf(payload, len, body), sid, n}
+        case Some{+sh}:
+          HTTP.St{Some{sh}, httpx.rope_leaf(payload, len, body), sid, n}
+
+def ledger.rope_add.go(xs: List<&2, HTTP.St>, +sid: U32, +payload: List<&2, U32>, +len: U32, acc: List<&2, HTTP.St>, is_same: Bool) -> List<&2, HTTP.St>:
+  match xs is_same:
+    case Nil{} _:
+      List.reverse(&2, HTTP.St, acc)
+    case (+st <> +t) True{}:
+      ledger.data_add.cat(acc, ledger.rope_add.hit(st, payload, len) <> t)
+    case (+st <> +t) False{}:
+      ledger.rope_add.go(t, sid, payload, len, st <> acc, ledger.next_same(t, sid))
+
+def ledger.rope_add(+xs: List<&2, HTTP.St>, +sid: U32, +payload: List<&2, U32>, +len: U32) -> List<&2, HTTP.St>:
+  ledger.rope_add.go(xs, sid, payload, len, Nil{}, ledger.next_same(xs, sid))
+
 # Concurrent slots (Phase D): response assembly per sid. The client lane
 # keeps one ledger entry for each open stream, in the shared St type: its
 # head rides SlotResp, so no slot op copies a head (TASK-055 phase 4a).
@@ -4960,27 +5364,42 @@ def httpxc.head_lookup(slots: List<&2, HTTP.St>, +sid: U32) -> HTTP.Head:
     case +st <> t:
       httpxc.head_lookup_go(x_same_sid(st, sid), st, httpxc.head_lookup(t, sid))
 
+# The flat body of a slot plus the payload of a trailing DATA frame.
+# The slot keeps leaves in reverse wire order and payload comes after it.
+def httpxc.body_append(+flat: List<&2, U32>, payload: List<&2, U32>) -> List<&2, U32>:
+  match payload:
+    case Nil{}:
+      flat
+    case _:
+      HTTP.x_cat.go(List.reverse(&2, U32, flat), payload)
+
+def httpxc.body_of(+rope: List<&2, HTTP.Bytes>, +payload: List<&2, U32>) -> List<&2, U32>:
+  httpxc.body_append(HTTP.x_rope_join(rope), payload)
+
+def httpxc.resp_of_head(head: Maybe<&2, HTTP.SlotHead>, +body: List<&2, U32>) -> HTTP.Response:
+  match head:
+    case Some{HTTP.SlotResp{+rh}}:
+      match rh:
+        case HTTP.Head{+status, +headers}:
+          HTTP.Response{status, headers, body}
+    case _:
+      HTTP.Response{0, Nil{}, body}
+
 def httpxc.req_of_st(st: HTTP.St, +payload: List<&2, U32>) -> HTTP.Response:
   match st:
-    case HTTP.St{head, +body, +sid, n}:
-      match head:
-        case Some{HTTP.SlotResp{+rh}}:
-          match rh:
-            case HTTP.Head{+status, +headers}:
-              HTTP.Response{status, headers, HTTP.x_cat(HTTP.x_rev_push(payload, body))}
-        case _:
-          HTTP.Response{0, Nil{}, HTTP.x_cat(HTTP.x_rev_push(payload, body))}
+    case HTTP.St{+head, +body, +sid, n}:
+      httpxc.resp_of_head(head, httpxc.body_of(body, payload))
 
-def httpxc.data_cont_slots(p: HTTP.Taken, +payload: List<&2, U32>) -> List<&2, HTTP.St>:
+def httpxc.data_cont_slots(p: HTTP.Taken, +payload: List<&2, U32>, +len: U32) -> List<&2, HTTP.St>:
   match p:
     case HTTP.Taken{+rest, st}:
       match st:
         case HTTP.St{head, +body, +sid, n}:
           match head:
             case None{}:
-              ((HTTP.St{Some{HTTP.SlotResp{HTTP.Head{0, Nil{}}}}, HTTP.x_rev_push(payload, body), sid, n} <> rest))
+              ((HTTP.St{Some{HTTP.SlotResp{HTTP.Head{0, Nil{}}}}, httpx.rope_leaf(payload, len, body), sid, n} <> rest))
             case Some{+sh}:
-              ((HTTP.St{Some{sh}, HTTP.x_rev_push(payload, body), sid, n} <> rest))
+              ((HTTP.St{Some{sh}, httpx.rope_leaf(payload, len, body), sid, n} <> rest))
 
 # Concurrent send-all (pipelined HEADERS+DATA, sids 1,3,5…; aborts on
 # first send Fail; caller validates bodies/paths upfront)
@@ -5359,19 +5778,19 @@ def client.concurrent.finish_slots(is_collect: Bool, slots: List<&2, HTTP.St>, +
     case True{}:
       client.concurrent.answer_slots(client_conc.answer(slots, sid2, head))
 
-def client.concurrent.data_slots(is_collect: Bool, slots: List<&2, HTTP.St>, +sid2: U32, +payload: List<&2, U32>) -> List<&2, HTTP.St>:
+def client.concurrent.data_slots(is_collect: Bool, slots: List<&2, HTTP.St>, +sid2: U32, +payload: List<&2, U32>, +len: U32) -> List<&2, HTTP.St>:
   match is_collect:
     case False{}:
       slots
     case True{}:
-      httpxc.data_cont_slots(ledger.take_del(slots, sid2), payload)
+      ledger.rope_add(slots, sid2, payload, len)
 
-def client.concurrent.end_slots(is_collect: Bool, slots: List<&2, HTTP.St>, +sid2: U32, +payload: List<&2, U32>) -> List<&2, HTTP.St>:
+def client.concurrent.end_slots(is_collect: Bool, slots: List<&2, HTTP.St>, +sid2: U32, +payload: List<&2, U32>, +len: U32) -> List<&2, HTTP.St>:
   match is_collect:
     case False{}:
       client_cstream.tombstone(slots, sid2)
     case True{}:
-      httpxc.data_cont_slots(ledger.take_del(slots, sid2), payload)
+      ledger.rope_add(slots, sid2, payload, len)
 
 # The merged client loop (TASK-061): one machine, two modes. `on` is the
 # ordered lane, one exchange at a time (client.loop.on); `concurrent`
@@ -5609,15 +6028,15 @@ def client.loop(~S: HTTP.StreamEv -> HTTP.StreamOut, ~C: HTTP.CStreamEv -> HTTP.
               do IO<Socket & Result<&1, &1, U32 & String, CRes>>:
                 +fin : Bool = U32.is_eq(end, 1)
                 +pay : Bool = x_pdc.paid(pdc)
-                +wb : List<&2, U32> = x_wu.bytes_skip(pay, cpend, spend, sid2, flen, fin)
-                got2 : Socket & HTTP.Got <- x_wu.send(got, buf, wb)
-                client.loop(~S, ~C, mode, 0, got2, buf, tab, exp, slots, x_wu.next_cpend_skip(pay, cpend, flen, fin), x_wu.spend_skip(pay, spend, sid2, flen, fin), cw, piw, pending, high, head, ok, (total + flen : U32), fins, 0, 0, 0, Nil{}, 0, 0, 0, Act{4, client.loop.push(c5, payload, r5), c5}, x_pdc.dec(pdc))
+                +wu : WuStep = x_wu.step(pay, cpend, spend, sid2, flen, fin)
+                got2 : Socket & HTTP.Got <- x_wu.send(got, buf, x_wu.step_bytes(wu))
+                client.loop(~S, ~C, mode, 0, got2, buf, tab, exp, slots, x_wu.step_cpend(wu), x_wu.step_spend(wu), cw, piw, pending, high, head, ok, (total + flen : U32), fins, 0, 0, 0, Nil{}, 0, 0, 0, Act{4, client.loop.push(c5, payload, flags, flen, r5), c5}, x_pdc.dec(pdc))
             case 1:
               do IO<Socket & Result<&1, &1, U32 & String, CRes>>:
                 +fin1 : Bool = U32.is_eq(end, 1)
                 +wb1 : List<&2, U32> = x_wu.bytes_skip(x_pdc.paid(pdc), cpend, spend, sid2, flen, fin1)
                 got2 : Socket & HTTP.Got <- x_wu.send(got, buf, wb1)
-                client.loop.done_t(got2, (total + flen : U32), (fins + 1 : U32), Nil{}, cw, piw, tab, head, client.loop.push(c5, payload, r5))
+                client.loop.done_t(got2, (total + flen : U32), (fins + 1 : U32), Nil{}, cw, piw, tab, head, client.loop.push(c5, payload, flags, flen, r5))
             case 4:
               client.loop.fail_t(got, 502, "stray data")
             case 7:
@@ -5628,16 +6047,16 @@ def client.loop(~S: HTTP.StreamEv -> HTTP.StreamOut, ~C: HTTP.CStreamEv -> HTTP.
               do IO<Socket & Result<&1, &1, U32 & String, CRes>>:
                 +fin13 : Bool = U32.is_eq(end, 1)
                 +pay13 : Bool = x_pdc.paid(pdc)
-                +wb13 : List<&2, U32> = x_wu.bytes_skip(pay13, cpend, spend, sid2, flen, fin13)
-                got2 : Socket & HTTP.Got <- x_wu.send(got, buf, wb13)
-                client.loop(~S, ~C, mode, 0, got2, buf, tab, exp, client.concurrent.data_slots(c5, slots, sid2, x_data_body(payload, flags)), x_wu.next_cpend_skip(pay13, cpend, flen, fin13), x_wu.spend_skip(pay13, spend, sid2, flen, fin13), cw, piw, pending, high, head, ok, (total + flen : U32), fins, 0, 0, 0, Nil{}, 0, 0, 0, Act{4, r5, c5}, x_pdc.dec(pdc))
+                +wu13 : WuStep = x_wu.step(pay13, cpend, spend, sid2, flen, fin13)
+                got2 : Socket & HTTP.Got <- x_wu.send(got, buf, x_wu.step_bytes(wu13))
+                client.loop(~S, ~C, mode, 0, got2, buf, tab, exp, client.concurrent.data_slots(c5, slots, sid2, x_data_body(payload, flags), x_data_len(payload, flags, flen)), x_wu.step_cpend(wu13), x_wu.step_spend(wu13), cw, piw, pending, high, head, ok, (total + flen : U32), fins, 0, 0, 0, Nil{}, 0, 0, 0, Act{4, r5, c5}, x_pdc.dec(pdc))
             case 14:
               do IO<Socket & Result<&1, &1, U32 & String, CRes>>:
                 +fin14 : Bool = U32.is_eq(end, 1)
                 +pay14 : Bool = x_pdc.paid(pdc)
-                +wb14 : List<&2, U32> = x_wu.bytes_skip(pay14, cpend, spend, sid2, flen, fin14)
-                got2 : Socket & HTTP.Got <- x_wu.send(got, buf, wb14)
-                client.loop(~S, ~C, mode, client_conc.finish_next(pending), got2, buf, tab, exp, client.concurrent.end_slots(c5, slots, sid2, x_data_body(payload, flags)), x_wu.next_cpend_skip(pay14, cpend, flen, fin14), x_wu.spend_skip(pay14, spend, sid2, flen, fin14), cw, piw, client_conc.pending_dec(pending), high, head, ok, (total + flen : U32), (fins + 1 : U32), 0, 0, 0, Nil{}, 0, 0, 0, Act{4, r5, c5}, x_pdc.dec(pdc))
+                +wu14 : WuStep = x_wu.step(pay14, cpend, spend, sid2, flen, fin14)
+                got2 : Socket & HTTP.Got <- x_wu.send(got, buf, x_wu.step_bytes(wu14))
+                client.loop(~S, ~C, mode, client_conc.finish_next(pending), got2, buf, tab, exp, client.concurrent.end_slots(c5, slots, sid2, x_data_body(payload, flags), x_data_len(payload, flags, flen)), x_wu.step_cpend(wu14), x_wu.step_spend(wu14), cw, piw, client_conc.pending_dec(pending), high, head, ok, (total + flen : U32), (fins + 1 : U32), 0, 0, 0, Nil{}, 0, 0, 0, Act{4, r5, c5}, x_pdc.dec(pdc))
             case 17:
               do IO<Socket & Result<&1, &1, U32 & String, CRes>>:
                 +pay17 : Bool = x_pdc.paid(pdc)
@@ -6458,7 +6877,7 @@ def server.pq.phase(+pq: List<&2, Pq>, +b0: List<&2, U32>, +cw: U32, +sw: U32) -
     case Nil{}:
       10
     case Pq{+s, +r, +w} <> t:
-      server.pq.phase.go(x_parse.whole(x_parse(b0)), r, cw, (sw + w : U32))
+      server.pq.phase.go(x_read_step.ready(x_read_step(b0)), r, cw, (sw + w : U32))
 
 # Server (TASK-058): the buffered interleave loop, the stream lanes and
 # the sequential loop. They share the wire helpers above.
@@ -6651,7 +7070,7 @@ def server.data_act(~H: HTTP.SrvEv -> HTTP.SrvOut, +form: U32, has: Bool, +paylo
 def server.data_slots(+form: U32, slots: List<&2, HTTP.St>, +sid2: U32, +payload: List<&2, U32>, +flen: U32) -> List<&2, HTTP.St>:
   match form:
     case 0:
-      ledger.data_cont_slots(ledger.take_del(slots, sid2), payload, flen)
+      ledger.data_add(slots, sid2, payload, flen)
     case _:
       slots
 
@@ -6726,8 +7145,16 @@ def server.admit.idle.stream(~H: HTTP.SrvEv -> HTTP.SrvOut, slots: List<&2, HTTP
     case _:
       9
 
+def server.admit.head.go(is_found: Bool, +si: SlotInfo, +ok: Bool, +need: U32, +end: U32) -> U32:
+  match is_found:
+    case True{}:
+      server.admit.trailer_cl(x_cl.body_bad(x_cl_of(ledger.si_hs(si)), ledger.si_n(si)), ok, need, end)
+    case False{}:
+      server.head_act.buffered(need, ok, end)
+
 def server.admit.head(+slots: List<&2, HTTP.St>, +ok: Bool, +need: U32, +end: U32, +sid: U32) -> U32:
-  x_pick(ledger.has(slots, sid), server.admit.trailer_cl(x_cl.body_bad(x_cl_of(ledger.hdrs(slots, sid)), ledger.n_of(slots, sid)), ok, need, end), server.head_act.buffered(need, ok, end))
+  +si : SlotInfo = ledger.slot_info(slots, sid)
+  server.admit.head.go(ledger.si_has(si), si, ok, need, end)
 
 def server.admit.idle.buffered(+slots: List<&2, HTTP.St>, +ok: Bool, +need: U32, +end: U32, +sid: U32) -> U32:
   match slots:
@@ -6782,6 +7209,93 @@ def server.is_connect(h: HTTP.ReqHead) -> Bool:
 
 def server.admit(~H: HTTP.SrvEv -> HTTP.SrvOut, +form: U32, mode: U32, pq: List<&2, Pq>, slots: List<&2, HTTP.St>, ok: Bool, +need: U32, +end: U32, +nh: HTTP.ReqHead, +nt: HTTP.Tab, +sid: U32) -> U32:
   server.admit.go(~H, server.is_connect(nh), form, mode, pq, slots, ok, need, end, nh, nt, sid)
+
+# One handler call answers both the act and the response.
+type Ans is Data:
+  Ans{act: U32, resp: HTTP.Response}
+
+def ans.act_of(a: Ans) -> U32:
+  match a:
+    case Ans{+act, resp}:
+      act
+
+def ans.resp_of(a: Ans) -> HTTP.Response:
+  match a:
+    case Ans{act, +resp}:
+      resp
+
+def ans.dummy() -> Ans:
+  Ans{4, HTTP.Response{0, Nil{}, Nil{}}}
+
+def server.stream_head_out(+out: HTTP.SrvOut, +end: U32) -> Ans:
+  Ans{httpxs.head_act_from_out(out, end), httpxs.resp_from_out(out)}
+
+def server.stream_head(~H: HTTP.SrvEv -> HTTP.SrvOut, ok: Bool, +need: U32, +end: U32, +nh: HTTP.ReqHead, +sid: U32) -> Ans:
+  match ok need:
+    case _ 1:
+      Ans{6, HTTP.Response{0, Nil{}, Nil{}}}
+    case False{} 0:
+      Ans{5, HTTP.Response{0, Nil{}, Nil{}}}
+    case True{} 0:
+      server.stream_head_out(H(HTTP.SrvReqHead{sid, nh}), end)
+    case _ _:
+      Ans{5, HTTP.Response{0, Nil{}, Nil{}}}
+
+def server.stream_refuse_go(~H: HTTP.SrvEv -> HTTP.SrvOut, is_refused: Bool, ok: Bool, +need: U32, +end: U32, +nh: HTTP.ReqHead, +sid: U32) -> Ans:
+  match is_refused:
+    case True{}:
+      Ans{9, HTTP.Response{0, Nil{}, Nil{}}}
+    case False{}:
+      server.stream_head(~H, ok, need, end, nh, sid)
+
+def server.stream_refuse(~H: HTTP.SrvEv -> HTTP.SrvOut, mode: U32, slots: List<&2, HTTP.St>, ok: Bool, +need: U32, +end: U32, +nh: HTTP.ReqHead, +sid: U32) -> Ans:
+  match mode:
+    case 0:
+      server.stream_refuse_go(~H, Bool.not(List.is_empty(&2, HTTP.St, slots)), ok, need, end, nh, sid)
+    case _:
+      server.stream_refuse_go(~H, server.admit.capped(slots, Nil{}), ok, need, end, nh, sid)
+
+def server.head_ans_go(~H: HTTP.SrvEv -> HTTP.SrvOut, is_conn: Bool, +form: U32, mode: U32, pq: List<&2, Pq>, slots: List<&2, HTTP.St>, ok: Bool, +need: U32, +end: U32, +nh: HTTP.ReqHead, +sid: U32) -> Ans:
+  match is_conn:
+    case True{}:
+      Ans{11, server.conn_resp()}
+    case False{}:
+      match form:
+        case 0:
+          +act : U32 = server.admit.buffered(mode, pq, slots, ok, need, end, sid)
+          Ans{act, server.head_resp.buffered(act)}
+        case _:
+          server.stream_refuse(~H, mode, slots, ok, need, end, nh, sid)
+
+def server.head_ans(~H: HTTP.SrvEv -> HTTP.SrvOut, +form: U32, mode: U32, pq: List<&2, Pq>, slots: List<&2, HTTP.St>, ok: Bool, +need: U32, +end: U32, +nh: HTTP.ReqHead, +sid: U32) -> Ans:
+  server.head_ans_go(~H, server.is_connect(nh), form, mode, pq, slots, ok, need, end, nh, sid)
+
+def server.stream_data_go(~H: HTTP.SrvEv -> HTTP.SrvOut, has: Bool, +payload: List<&2, U32>, +fin: Bool, +sid: U32) -> Ans:
+  match has:
+    case False{}:
+      Ans{8, HTTP.Response{0, Nil{}, Nil{}}}
+    case True{}:
+      +out : HTTP.SrvOut = H(HTTP.SrvReqData{sid, payload, fin})
+      Ans{httpxs.data_act_from_out(out, fin), httpxs.resp_from_out(out)}
+
+def server.buffered_cl(end: U32, +hdrs: List<&2, HTTP.Hdr>, +total: U32) -> Bool:
+  match end:
+    case 1:
+      x_cl.body_bad(x_cl_of(hdrs), total)
+    case _:
+      False{}
+
+def server.buffered_data_ans(has: Bool, +prev: U32, +blen: U32, +end: U32, +hdrs: List<&2, HTTP.Hdr>) -> Ans:
+  +over : Bool = x_body_over(prev, blen)
+  +cl_bad : Bool = server.buffered_cl(end, hdrs, (prev + blen : U32))
+  Ans{server.data_act.buffered(has, over, end, cl_bad), server.data_resp.buffered()}
+
+def server.data_ans(~H: HTTP.SrvEv -> HTTP.SrvOut, +form: U32, has: Bool, +payload: List<&2, U32>, +fin: Bool, +end: U32, +sid: U32, +prev: U32, +blen: U32, +hdrs: List<&2, HTTP.Hdr>) -> Ans:
+  match form:
+    case 0:
+      server.buffered_data_ans(has, prev, blen, end, hdrs)
+    case _:
+      server.stream_data_go(~H, has, payload, fin, sid)
 
 # The head answer of an admitted stream: a refused stream (act 9) never
 # reaches the handler, so its answer is a dummy.
@@ -6869,12 +7383,13 @@ def server.loop(~H: HTTP.SrvEv -> HTTP.SrvOut, ~B: HTTP.Request -> IO(HTTP.Respo
         case 1:
           server.loop(~H, ~B, form, mode, last, 7, got, slots, cpend, spend, cw, iw, fends, buf, typ, flags, sid2, payload, flen, cls, end, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.got(server.decode_block(ledger.has(slots, sid2), payload, tab)), pdc, pq)
         case 0:
-          +has3 : Bool = ledger.has(slots, sid2)
+          +si3 : SlotInfo = ledger.slot_info(slots, sid2)
+          +has3 : Bool = ledger.si_has(si3)
           +fin3 : Bool = U32.is_eq(end, 1)
           +body3 : List<&2, U32> = x_data_body(payload, flags)
-          +over3 : Bool = x_body_over(ledger.n_of(slots, sid2), HTTP.x_len32(body3))
-          +cl3 : Bool = x_cl.body_bad(x_cl_of(ledger.hdrs(slots, sid2)), (ledger.n_of(slots, sid2) + HTTP.x_len32(body3) : U32))
-          server.loop(~H, ~B, form, mode, last, 5, got, slots, cpend, spend, cw, iw, fends, buf, typ, flags, sid2, payload, flen, cls, end, HTTP.ReqHead{"", "", Nil{}}, server.data_act(~H, form, has3, body3, fin3, end, sid2, over3, cl3), server.data_resp(~H, form, has3, body3, fin3, sid2), tab, x_req.no_got(), pdc, pq)
+          +blen3 : U32 = x_data_len(payload, flags, flen)
+          +ans3 : Ans = server.data_ans(~H, form, has3, body3, fin3, end, sid2, ledger.si_n(si3), blen3, ledger.si_hs(si3))
+          server.loop(~H, ~B, form, mode, last, 5, got, slots, cpend, spend, cw, iw, fends, buf, typ, flags, sid2, payload, flen, cls, end, HTTP.ReqHead{"", "", Nil{}}, ans.act_of(ans3), ans.resp_of(ans3), tab, x_req.no_got(), pdc, pq)
         case _:
           server.loop(~H, ~B, form, mode, last, 0, got, slots, cpend, spend, cw, iw, fends, buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), pdc, pq)
     case 4:
@@ -6888,7 +7403,8 @@ def server.loop(~H: HTTP.SrvEv -> HTTP.SrvOut, ~B: HTTP.Request -> IO(HTTP.Respo
             rst : Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> <- httpxs.rst_early(httpx.sent3(sent), sid2, end)
             server.loop(~H, ~B, form, mode, last, 0, httpx.sent_seed(rst, Nil{}), ledger.del(slots, sid2), cpend, spend, httpx.sent_cw(sent), iw, ledger.fdel(fends, sid2), Nil{}, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), httpx.sent_pdc(sent), pq)
         case 6:
-          server.loop(~H, ~B, form, mode, last, 0, got, ledger.put(slots, HTTP.St{None{}, HTTP.x_cat(payload), sid2, 0}), cpend, spend, cw, iw, ledger.fend_up(fends, sid2, U32.is_eq(end, 1)), buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), pdc, pq)
+          +frag6 : List<&2, HTTP.Bytes> = httpx.rope_leaf(payload, HTTP.x_len32(payload), Nil{})
+          server.loop(~H, ~B, form, mode, last, 0, got, ledger.put(slots, HTTP.St{None{}, frag6, sid2, 0}), cpend, spend, cw, iw, ledger.fend_up(fends, sid2, U32.is_eq(end, 1)), buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), pdc, pq)
         case 10:
           do IO<Unit>:
             req : HTTP.Request = httpx.req_of(rh, Nil{})
@@ -6930,27 +7446,30 @@ def server.loop(~H: HTTP.SrvEv -> HTTP.SrvOut, ~B: HTTP.Request -> IO(HTTP.Respo
             +fin : Bool = U32.is_eq(end, 1)
             +pay : Bool = x_pdc.paid(pdc)
             +body5 : List<&2, U32> = x_data_body(payload, flags)
-            +wb : List<&2, U32> = x_wu.bytes_skip(pay, cpend, spend, sid2, flen, fin)
-            got2 : Socket & HTTP.Got <- x_wu.send((sb2, gb2), buf, wb)
-            server.loop(~H, ~B, form, mode, last, 0, got2, server.data_slots(form, slots, sid2, body5, HTTP.x_len32(body5)), x_wu.next_cpend_skip(pay, cpend, flen, fin), x_wu.spend_skip(pay, spend, sid2, flen, fin), cw, iw, fends, buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), x_pdc.dec(pdc), pq)
+            +blen5 : U32 = x_data_len(payload, flags, flen)
+            +wu : WuStep = x_wu.step(pay, cpend, spend, sid2, flen, fin)
+            got2 : Socket & HTTP.Got <- x_wu.send((sb2, gb2), buf, x_wu.step_bytes(wu))
+            server.loop(~H, ~B, form, mode, last, 0, got2, server.data_slots(form, slots, sid2, body5, blen5), x_wu.step_cpend(wu), x_wu.step_spend(wu), cw, iw, fends, buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), x_pdc.dec(pdc), pq)
         case 1:
           do IO<Unit>:
             +fin : Bool = U32.is_eq(end, 1)
             +pay1 : Bool = x_pdc.paid(pdc)
-            +wb : List<&2, U32> = x_wu.bytes_skip(pay1, cpend, spend, sid2, flen, fin)
-            got2 : Socket & HTTP.Got <- x_wu.send((sb2, gb2), buf, wb)
+            +wu1 : WuStep = x_wu.step(pay1, cpend, spend, sid2, flen, fin)
+            got2 : Socket & HTTP.Got <- x_wu.send((sb2, gb2), buf, x_wu.step_bytes(wu1))
             +sent : Socket & Result<&1, &1, U32 & String, Unit> & List<&2, U32> & U32 & U32 <- x_send_resp(httpx.got_sock(got2), sid2, resp, cw, iw, iw, buf, pdc)
-            server.loop(~H, ~B, form, mode, last, 0, httpx.sent_seed(httpx.sent3(sent), Nil{}), ledger.taken_slots(ledger.take_del(slots, sid2)), x_wu.next_cpend_skip(pay1, cpend, flen, fin), x_wu.spend_skip(pay1, spend, sid2, flen, fin), httpx.sent_cw(sent), iw, ledger.fdel(fends, sid2), Nil{}, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), httpx.sent_pdc(sent), pq)
+            server.loop(~H, ~B, form, mode, last, 0, httpx.sent_seed(httpx.sent3(sent), Nil{}), ledger.taken_slots(ledger.take_del(slots, sid2)), x_wu.step_cpend(wu1), x_wu.step_spend(wu1), httpx.sent_cw(sent), iw, ledger.fdel(fends, sid2), Nil{}, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), httpx.sent_pdc(sent), pq)
         case 10:
           do IO<Unit>:
             +fin : Bool = U32.is_eq(end, 1)
             +pay10 : Bool = x_pdc.paid(pdc)
-            +wb : List<&2, U32> = x_wu.bytes_skip(pay10, cpend, spend, sid2, flen, fin)
-            got2 : Socket & HTTP.Got <- x_wu.send((sb2, gb2), buf, wb)
+            +wu10 : WuStep = x_wu.step(pay10, cpend, spend, sid2, flen, fin)
+            got2 : Socket & HTTP.Got <- x_wu.send((sb2, gb2), buf, x_wu.step_bytes(wu10))
             +tp : HTTP.Taken = ledger.take_del(slots, sid2)
-            req : HTTP.Request = httpx.req_of_st(ledger.taken_st(tp), x_data_body(payload, flags))
+            +body10 : List<&2, U32> = x_data_body(payload, flags)
+            +blen10 : U32 = x_data_len(payload, flags, flen)
+            req : HTTP.Request = httpx.req_of_st_len(ledger.taken_st(tp), body10, blen10)
             resp : HTTP.Response <- B(req)
-            server.loop(~H, ~B, form, mode, last, 0, got2, ledger.taken_slots(tp), x_wu.next_cpend_skip(pay10, cpend, flen, fin), x_wu.spend_skip(pay10, spend, sid2, flen, fin), cw, iw, ledger.fdel(fends, sid2), buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), pdc, Pq{sid2, resp, 0} <> pq)
+            server.loop(~H, ~B, form, mode, last, 0, got2, ledger.taken_slots(tp), x_wu.step_cpend(wu10), x_wu.step_spend(wu10), cw, iw, ledger.fdel(fends, sid2), buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), pdc, Pq{sid2, resp, 0} <> pq)
         case 8:
           do IO<Unit>:
             +pay8 : Bool = x_pdc.paid(pdc)
@@ -6996,7 +7515,7 @@ def server.loop(~H: HTTP.SrvEv -> HTTP.SrvOut, ~B: HTTP.Request -> IO(HTTP.Respo
       (s6, g6) = got
       match act:
         case 0:
-          server.loop(~H, ~B, form, mode, last, 0, got, ledger.frag_cont_slots(ledger.take_del(slots, sid2), payload), cpend, spend, cw, iw, fends, buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), pdc, pq)
+          server.loop(~H, ~B, form, mode, last, 0, got, ledger.frag_add(slots, sid2, payload, HTTP.x_len32(payload)), cpend, spend, cw, iw, fends, buf, 0, 0, 0, Nil{}, 0, 0, 0, HTTP.ReqHead{"", "", Nil{}}, 4, HTTP.Response{0, Nil{}, Nil{}}, tab, x_req.no_got(), pdc, pq)
         case 1:
           +tp2 : HTTP.Taken = ledger.take_del(slots, sid2)
           +full : List<&2, U32> = HTTP.x_cat(HTTP.x_rev_push(payload, httpx.body_of(ledger.taken_st(tp2))))
@@ -7014,8 +7533,8 @@ def server.loop(~H: HTTP.SrvEv -> HTTP.SrvOut, ~B: HTTP.Request -> IO(HTTP.Respo
           match ot:
             case (+ok, +t):
               +nu = ledger.need_u(typ, flags)
-              +a7 = server.admit(~H, form, mode, pq, slots, ok, nu, end, h, t, sid2)
-              server.loop(~H, ~B, form, mode, U32.max(last, sid2), 4, got, slots, cpend, spend, cw, iw, fends, buf, typ, flags, sid2, payload, flen, cls, end, h, a7, server.head_resp(~H, form, a7, ok, nu, end, h, t, sid2), t, x_req.no_got(), pdc, pq)
+              +ans7 : Ans = server.head_ans(~H, form, mode, pq, slots, ok, nu, end, h, sid2)
+              server.loop(~H, ~B, form, mode, U32.max(last, sid2), 4, got, slots, cpend, spend, cw, iw, fends, buf, typ, flags, sid2, payload, flen, cls, end, h, ans.act_of(ans7), ans.resp_of(ans7), t, x_req.no_got(), pdc, pq)
     case 8:
       (s8, g8) = got
       do IO<Unit>:

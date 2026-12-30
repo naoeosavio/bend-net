@@ -50,17 +50,17 @@ def part_ok(+h: List<&2, U32>, +ful: U32, +chunk: U32) -> U32:
   b2u(Bool.and(U32.is_eq(HTTP.x_len32(part), chunk), U32.is_eq(HTTP2.x_chunk_of(65535, 65535, ful), ful)))
 
 def rest_true_ok() -> U32:
-  b2u(List.is_empty(&2, List<&2, U32>, HTTP2.x_flow_rest(True{}, 10, build(10), Nil{})))
+  b2u(List.is_empty(&2, HTTP2.CChunk, HTTP2.x_flow_rest(True{}, 10, HTTP2.CChunk{build(10), 10}, Nil{})))
 
-def rest_false_go(+r: List<&2, List<&2, U32>>) -> U32:
+def rest_false_go(+r: List<&2, HTTP2.CChunk>) -> U32:
   match r:
     case Nil{}:
       0
     case +h <> t:
-      b2u(U32.is_eq(HTTP.x_len32(h), 6))
+      b2u(U32.is_eq(HTTP2.x_cchunk_len(h), 6))
 
 def rest_false_ok() -> U32:
-  rest_false_go(HTTP2.x_flow_rest(False{}, 4, build(10), Nil{}))
+  rest_false_go(HTTP2.x_flow_rest(False{}, 4, HTTP2.CChunk{build(10), 10}, Nil{}))
 
 # Pre-framing saves nine cells only: the consed header answers the same
 # nine bytes as the header list the append copies.
