@@ -420,45 +420,82 @@ def quad_pad_count.go(is2: Bool, is3: Bool) -> U32:
 def quad_pad_count(v2: U32, v3: U32) -> U32:
   quad_pad_count.go(U32.is_eq(v2, 64), U32.is_eq(v3, 64))
 
-def quad_done(v0: U32, v1: U32, +v2: U32, +v3: U32) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def quad_done(
+  v0: U32,
+  v1: U32,
+  +v2: U32,
+  +v3: U32
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   Done{quad_bytes(quad_n(v0, v1, v2, v3, U32.is_eq(v2, 64)), quad_pad_count(v2, v3))}
 
-def quad_chk1(v0: U32, v1: U32, +v2: U32, +v3: U32, is1: Bool) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def quad_chk1(
+  v0: U32,
+  v1: U32,
+  +v2: U32,
+  +v3: U32,
+  is1: Bool
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   match is1:
     case True{}:
       quad_done(v0, v1, v2, v3)
     case False{}:
       Fail{(400, "bad base64 pad")}
 
-def quad_chk0(v0: U32, +v1: U32, +v2: U32, +v3: U32, is0: Bool) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def quad_chk0(
+  v0: U32,
+  +v1: U32,
+  +v2: U32,
+  +v3: U32,
+  is0: Bool
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   match is0:
     case True{}:
       quad_chk1(v0, v1, v2, v3, dec_is_data(v1))
     case False{}:
       Fail{(400, "bad base64 pad")}
 
-def quad_chkpad(+v0: U32, +v1: U32, +v2: U32, +v3: U32, ok: Bool) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def quad_chkpad(
+  +v0: U32,
+  +v1: U32,
+  +v2: U32,
+  +v3: U32,
+  ok: Bool
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   match ok:
     case True{}:
       quad_chk0(v0, v1, v2, v3, dec_is_data(v0))
     case False{}:
       Fail{(400, "bad base64 pad")}
 
-def quad_go(+v0: U32, +v1: U32, +v2: U32, +v3: U32, bad: Bool) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def quad_go(
+  +v0: U32,
+  +v1: U32,
+  +v2: U32,
+  +v3: U32,
+  bad: Bool
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   match bad:
     case True{}:
       Fail{(400, "bad base64")}
     case False{}:
       quad_chkpad(v0, v1, v2, v3, quad_pad_ok(v2, v3))
 
-def quad(c0: U32, c1: U32, c2: U32, c3: U32) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def quad(
+  c0: U32,
+  c1: U32,
+  c2: U32,
+  c3: U32
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   +v0 = dec_digit(c0)
   +v1 = dec_digit(c1)
   +v2 = dec_digit(c2)
   +v3 = dec_digit(c3)
   quad_go(v0, v1, v2, v3, quad_is_bad(v0, v1, v2, v3))
 
-def decode_quads.put(head: Result<&1, &1, U32 & String, List<&2, U32>>, tail: Result<&1, &1, U32 & String, List<&2, U32>>) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def decode_quads.put(
+  head: Result<&1, &1, U32 & String, List<&2, U32>>,
+  tail: Result<&1, &1, U32 & String, List<&2, U32>>
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   match head:
     case Fail{e}:
       Fail{e}
@@ -472,7 +509,9 @@ def decode_quads.put(head: Result<&1, &1, U32 & String, List<&2, U32>>, tail: Re
 # Quad list driver: single def with nested pattern matches.
 # Exactly 4 codes per step, tail must be empty.
 
-def decode_quads(cs: List<&2, U32>) -> Result<&1, &1, U32 & String, List<&2, U32>>:
+def decode_quads(
+  cs: List<&2, U32>
+) -> Result<&1, &1, U32 & String, List<&2, U32>>:
   match cs:
     case Nil{}:
       Done{Nil{}}

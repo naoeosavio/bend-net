@@ -16,8 +16,12 @@ def buf_new() -> IO(Socket):
 # Adiciona bytes a um buffer em construção. O Bool `packed` lê palavras
 # big-endian de quatro bytes por célula. O Bool falso lê um byte por
 # célula. Retorna o mesmo handle.
-def buf_push(buf: Socket, words: List<&2, U32>, len: U32, packed: Bool) ->
-  IO(Socket):
+def buf_push(
+  buf: Socket,
+  words: List<&2, U32>,
+  len: U32,
+  packed: Bool
+) -> IO(Socket):
   import "./effs/buffer.c"
   import "./effs/buffer.js"
 
@@ -28,8 +32,7 @@ def buf_len(buf: Socket) -> IO(Socket & U32):
 
 # Retorna o handle e uma slice sem cópia. A slice incrementa a
 # contagem de referências do buffer.
-def buf_slice(buf: Socket, off: U32, len: U32) ->
-  IO(Socket & Socket):
+def buf_slice(buf: Socket, off: U32, len: U32) -> IO(Socket & Socket):
   import "./effs/buffer.c"
   import "./effs/buffer.js"
 
@@ -40,8 +43,7 @@ def buf_peek(buf: Socket, off: U32) -> IO(Socket & U32):
 
 # Retorna o handle e uma lista de bytes da slice. A lista é uma cópia
 # para o chamador. O buffer não muda.
-def buf_read(buf: Socket, off: U32, len: U32) ->
-  IO(Socket & List<&2, U32>):
+def buf_read(buf: Socket, off: U32, len: U32) -> IO(Socket & List<&2, U32>):
   import "./effs/buffer.c"
   import "./effs/buffer.js"
 

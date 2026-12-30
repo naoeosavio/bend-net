@@ -240,32 +240,40 @@ def addr_form(+host: String) -> Bool:
 # as an IP; anything else is a name (and a name that fails the checks
 # also fails 601).
 
-def resolve.checked(ok: Bool, host: String) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def resolve.checked(
+  ok: Bool,
+  host: String
+) -> IO(Result<&1, &1, U32 & String, String>):
   match ok:
     case True{}:
       dns_lookup(host)
     case False{}:
       IO.pure(Result<&1, &1, U32 & String, String>, Fail{(601, "bad host")})
 
-def resolve.named(is_local: Bool, +host: String) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def resolve.named(
+  is_local: Bool,
+  +host: String
+) -> IO(Result<&1, &1, U32 & String, String>):
   match is_local:
     case True{}:
       IO.pure(Result<&1, &1, U32 & String, String>, Done{"127.0.0.1"})
     case False{}:
       resolve.checked(valid_name(host), host)
 
-def resolve.formed(is_addr: Bool, +host: String) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def resolve.formed(
+  is_addr: Bool,
+  +host: String
+) -> IO(Result<&1, &1, U32 & String, String>):
   match is_addr:
     case True{}:
       IO.pure(Result<&1, &1, U32 & String, String>, Fail{(601, "bad host")})
     case False{}:
       resolve.named(String.eq(host, "localhost"), host)
 
-def resolve.put(quad: Bool, +host: String) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def resolve.put(
+  quad: Bool,
+  +host: String
+) -> IO(Result<&1, &1, U32 & String, String>):
   match quad:
     case True{}:
       IO.pure(Result<&1, &1, U32 & String, String>, Done{host})

@@ -60,8 +60,12 @@ import ./dns.bend as DNS
 # The first parameter is the socket, not the host: that is what puts a
 # real fd in op.args[0], the only thing io_park_on can wake on. The other
 # four defs take their handle the same way.
-def tls_connect_raw(sock: Socket, sni: String, verify: U32, alpn: U32) ->
-  IO(Result<&1, &1, U32 & String, Socket & String>):
+def tls_connect_raw(
+  sock: Socket,
+  sni: String,
+  verify: U32,
+  alpn: U32
+) -> IO(Result<&1, &1, U32 & String, Socket & String>):
   import "./effs/tls_connect.c"
   import "./effs/tls_connect.js"
 
@@ -73,8 +77,12 @@ def tls_connect_raw(sock: Socket, sni: String, verify: U32, alpn: U32) ->
 # does on purpose. A peer whose offered list has no overlap is refused
 # 615 on both lanes, after the fatal no_application_protocol alert (120)
 # the RFC requires. Callers that need h2 must check the returned string.
-def tls_accept_raw(listener: Listener, cert: String, key: String, offer: U32) ->
-  IO(Listener & Result<&1, &1, U32 & String, Socket & String>):
+def tls_accept_raw(
+  listener: Listener,
+  cert: String,
+  key: String,
+  offer: U32
+) -> IO(Listener & Result<&1, &1, U32 & String, Socket & String>):
   import "./effs/tls_accept.c"
   import "./effs/tls_accept.js"
 
@@ -82,8 +90,8 @@ def tls_valid_port(+p: U32) -> Bool:
   Bool.and(U32.is_ge(p, 1), U32.is_le(p, 65535))
 
 def tls_connect.without_alpn(
-  r: Result<&1, &1, U32 & String, Socket & String>) ->
-  IO(Result<&1, &1, U32 & String, Socket>):
+  r: Result<&1, &1, U32 & String, Socket & String>
+) -> IO(Result<&1, &1, U32 & String, Socket>):
   match r:
     case Fail{e}:
       IO.pure(Result<&1, &1, U32 & String, Socket>, Fail{e})
@@ -91,18 +99,23 @@ def tls_connect.without_alpn(
       (sock, protocol) = value
       IO.pure(Result<&1, &1, U32 & String, Socket>, Done{sock})
 
-def tls_dial_any.dialed(+host: String, +verify: U32,
-  r: Result<&1, &1, U32 & String, Socket>) ->
-  IO(Result<&1, &1, U32 & String, Socket & String>):
+def tls_dial_any.dialed(
+  +host: String,
+  +verify: U32,
+  r: Result<&1, &1, U32 & String, Socket>
+) -> IO(Result<&1, &1, U32 & String, Socket & String>):
   match r:
     case Fail{e}:
       IO.pure(Result<&1, &1, U32 & String, Socket & String>, Fail{e})
     case Done{sock}:
       tls_connect_raw(sock, host, verify, 2)
 
-def tls_dial_any.asked(+port: U32, +verify: U32, +host: String,
-  r: Result<&1, &1, U32 & String, String>) ->
-  IO(Result<&1, &1, U32 & String, Socket & String>):
+def tls_dial_any.asked(
+  +port: U32,
+  +verify: U32,
+  +host: String,
+  r: Result<&1, &1, U32 & String, String>
+) -> IO(Result<&1, &1, U32 & String, Socket & String>):
   match r:
     case Fail{e}:
       IO.pure(Result<&1, &1, U32 & String, Socket & String>, Fail{e})
@@ -111,14 +124,21 @@ def tls_dial_any.asked(+port: U32, +verify: U32, +host: String,
         d : Result<&1, &1, U32 & String, Socket> <- TCP.connect(ip, port)
         tls_dial_any.dialed(host, verify, d)
 
-def tls_dial_any(+host: String, port: U32, verify: U32) ->
-  IO(Result<&1, &1, U32 & String, Socket & String>):
+def tls_dial_any(
+  +host: String,
+  port: U32,
+  verify: U32
+) -> IO(Result<&1, &1, U32 & String, Socket & String>):
   do IO<Result<&1, &1, U32 & String, Socket & String>>:
     r : Result<&1, &1, U32 & String, String> <- DNS.resolve(host)
     tls_dial_any.asked(port, verify, host, r)
 
-def tls_port_any(+host: String, port: U32, verify: U32, ok: Bool) ->
-  IO(Result<&1, &1, U32 & String, Socket & String>):
+def tls_port_any(
+  +host: String,
+  port: U32,
+  verify: U32,
+  ok: Bool
+) -> IO(Result<&1, &1, U32 & String, Socket & String>):
   match ok:
     case False{}:
       IO.pure(Result<&1, &1, U32 & String, Socket & String>,
@@ -126,12 +146,16 @@ def tls_port_any(+host: String, port: U32, verify: U32, ok: Bool) ->
     case True{}:
       tls_dial_any(host, port, verify)
 
-def tls_connect_any(+host: String, +port: U32) ->
-  IO(Result<&1, &1, U32 & String, Socket & String>):
+def tls_connect_any(
+  +host: String,
+  +port: U32
+) -> IO(Result<&1, &1, U32 & String, Socket & String>):
   tls_port_any(host, port, 1, tls_valid_port(port))
 
-def tls_connect_any_insecure(+host: String, +port: U32) ->
-  IO(Result<&1, &1, U32 & String, Socket & String>):
+def tls_connect_any_insecure(
+  +host: String,
+  +port: U32
+) -> IO(Result<&1, &1, U32 & String, Socket & String>):
   tls_port_any(host, port, 0, tls_valid_port(port))
 
 def tls_alpn_is_h2(protocol: String) -> Bool:
@@ -143,8 +167,10 @@ def tls_alpn_is_http1(protocol: String) -> Bool:
 # Sends every byte of the list over the TLS socket, handing it back. A
 # value past 255 fails with EINVAL before any byte leaves; WANT_READ /
 # WANT_WRITE parks on the underlying fd until ready.
-def tls_send_bytes(sock: Socket, data: List<&2, U32>) ->
-  IO(Socket & Result<&1, &1, U32 & String, Unit>):
+def tls_send_bytes(
+  sock: Socket,
+  data: List<&2, U32>
+) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
   import "./effs/tls_send_bytes.c"
   import "./effs/tls_send_bytes.js"
 
@@ -152,8 +178,10 @@ def tls_send_bytes(sock: Socket, data: List<&2, U32>) ->
 # The function does not accept a 1..3 byte tail.
 # Use tls_send_bytes for a body with an exact byte size.
 # Deprecated with tls_recv_packed: prefer tls_recv_packedn.
-def tls_send_packed(sock: Socket, data: List<&2, U32>) ->
-  IO(Socket & Result<&1, &1, U32 & String, Unit>):
+def tls_send_packed(
+  sock: Socket,
+  data: List<&2, U32>
+) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
   import "./effs/tls_send_packed.c"
   import "./effs/tls_send_packed.js"
 
@@ -162,23 +190,29 @@ def tls_send_packed(sock: Socket, data: List<&2, U32>) ->
 # A 1..3 byte tail stays in the first cell, right-aligned.
 # The function does not return the byte count.
 # Deprecated: use tls_recv_packedn. It left-aligns the tail and returns the count.
-def tls_recv_packed(sock: Socket, max: U32) ->
-  IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
+def tls_recv_packed(
+  sock: Socket,
+  max: U32
+) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   import "./effs/tls_recv_packed.c"
   import "./effs/tls_recv_packed.js"
 
 # Receives at most max bytes as packed words and the exact count.
 # The groups start at the first byte.
 # A 1..3 byte tail stays in the last word, left-aligned.
-def tls_recv_packedn(sock: Socket, max: U32) ->
-  IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>):
+def tls_recv_packedn(
+  sock: Socket,
+  max: U32
+) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>):
   import "./effs/tls_recv_packedn.c"
   import "./effs/tls_recv_packedn.js"
 
 # Receives at most max bytes over the TLS socket as a byte list, handing
 # it back; parks on the underlying fd when OpenSSL wants more IO.
-def tls_recv_bytes(sock: Socket, max: U32) ->
-  IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
+def tls_recv_bytes(
+  sock: Socket,
+  max: U32
+) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   import "./effs/tls_recv_bytes.c"
   import "./effs/tls_recv_bytes.js"
 
@@ -193,9 +227,12 @@ def tls_close(sock: Socket) -> IO(Unit):
 # DNS code (601-605) before any socket exists. The dial itself is
 # Base.TCP.connect's, which owns the fd and its non-blocking mode; alpn
 # is the mode above (1 = require h2, 0 = no ALPN).
-def tls_dial.dialed(host: String, verify: U32, alpn: U32,
-  r: Result<&1, &1, U32 & String, Socket>) ->
-  IO(Result<&1, &1, U32 & String, Socket>):
+def tls_dial.dialed(
+  host: String,
+  verify: U32,
+  alpn: U32,
+  r: Result<&1, &1, U32 & String, Socket>
+) -> IO(Result<&1, &1, U32 & String, Socket>):
   match r:
     case Fail{e}:
       IO.pure(Result<&1, &1, U32 & String, Socket>, Fail{e})
@@ -205,9 +242,13 @@ def tls_dial.dialed(host: String, verify: U32, alpn: U32,
           tls_connect_raw(sock, host, verify, alpn)
         tls_connect.without_alpn(conn)
 
-def tls_dial.asked(port: U32, verify: U32, alpn: U32, host: String,
-  r: Result<&1, &1, U32 & String, String>) ->
-  IO(Result<&1, &1, U32 & String, Socket>):
+def tls_dial.asked(
+  port: U32,
+  verify: U32,
+  alpn: U32,
+  host: String,
+  r: Result<&1, &1, U32 & String, String>
+) -> IO(Result<&1, &1, U32 & String, Socket>):
   match r:
     case Fail{e}:
       IO.pure(Result<&1, &1, U32 & String, Socket>, Fail{e})
@@ -216,18 +257,31 @@ def tls_dial.asked(port: U32, verify: U32, alpn: U32, host: String,
         d : Result<&1, &1, U32 & String, Socket> <- TCP.connect(ip, port)
         tls_dial.dialed(host, verify, alpn, d)
 
-def tls_dial(+host: String, port: U32, verify: U32, alpn: U32) ->
-  IO(Result<&1, &1, U32 & String, Socket>):
+def tls_dial(
+  +host: String,
+  port: U32,
+  verify: U32,
+  alpn: U32
+) -> IO(Result<&1, &1, U32 & String, Socket>):
   do IO<Result<&1, &1, U32 & String, Socket>>:
     r : Result<&1, &1, U32 & String, String> <- DNS.resolve(host)
     tls_dial.asked(port, verify, alpn, host, r)
 
-def tls_go(+host: String, port: U32, verify: U32, alpn: U32) ->
-  IO(Result<&1, &1, U32 & String, Socket>):
+def tls_go(
+  +host: String,
+  port: U32,
+  verify: U32,
+  alpn: U32
+) -> IO(Result<&1, &1, U32 & String, Socket>):
   tls_dial(host, port, verify, alpn)
 
-def tls_port(host: String, port: U32, verify: U32, alpn: U32, ok: Bool) ->
-  IO(Result<&1, &1, U32 & String, Socket>):
+def tls_port(
+  host: String,
+  port: U32,
+  verify: U32,
+  alpn: U32,
+  ok: Bool
+) -> IO(Result<&1, &1, U32 & String, Socket>):
   match ok:
     case False{}:
       IO.pure(Result<&1, &1, U32 & String, Socket>, Fail{(611, "bad port")})
@@ -235,32 +289,40 @@ def tls_port(host: String, port: U32, verify: U32, alpn: U32, ok: Bool) ->
       tls_go(host, port, verify, alpn)
 
 # Secure client: verifies the chain, SNIs the original host, ALPN h2.
-def tls_connect(+host: String, +port: U32) ->
-  IO(Result<&1, &1, U32 & String, Socket>):
+def tls_connect(
+  +host: String,
+  +port: U32
+) -> IO(Result<&1, &1, U32 & String, Socket>):
   tls_port(host, port, 1, 1, tls_valid_port(port))
 
 # Insecure client: same handshake without chain verification (loopback
 # tests with a self-signed cert). Never use it for public hosts.
-def tls_connect_insecure(+host: String, +port: U32) ->
-  IO(Result<&1, &1, U32 & String, Socket>):
+def tls_connect_insecure(
+  +host: String,
+  +port: U32
+) -> IO(Result<&1, &1, U32 & String, Socket>):
   tls_port(host, port, 0, 1, tls_valid_port(port))
 
 # Secure client with no ALPN offer (WSS / HTTP/1.1 Upgrade over TLS):
 # verifies the chain, SNIs the original host, never requires h2.
-def tls_connect_noalpn(+host: String, +port: U32) ->
-  IO(Result<&1, &1, U32 & String, Socket>):
+def tls_connect_noalpn(
+  +host: String,
+  +port: U32
+) -> IO(Result<&1, &1, U32 & String, Socket>):
   tls_port(host, port, 1, 0, tls_valid_port(port))
 
 # Insecure no-ALPN client (WSS loopback with a self-signed cert).
-def tls_connect_noalpn_insecure(+host: String, +port: U32) ->
-  IO(Result<&1, &1, U32 & String, Socket>):
+def tls_connect_noalpn_insecure(
+  +host: String,
+  +port: U32
+) -> IO(Result<&1, &1, U32 & String, Socket>):
   tls_port(host, port, 0, 0, tls_valid_port(port))
 
 # Server accept: one TLS handshake over the listener with the cert/key
 # at the given paths. The listener is handed back on every path.
 def tls_accept.without_alpn(
-  m: Listener & Result<&1, &1, U32 & String, Socket & String>) ->
-  IO(Listener & Result<&1, &1, U32 & String, Socket>):
+  m: Listener & Result<&1, &1, U32 & String, Socket & String>
+) -> IO(Listener & Result<&1, &1, U32 & String, Socket>):
   (l, r) = m
   match r:
     case Fail{e}:
@@ -271,19 +333,28 @@ def tls_accept.without_alpn(
       IO.pure(Listener & Result<&1, &1, U32 & String, Socket>,
         (l, Done{sock}))
 
-def tls_accept_alpn(listener: Listener, cert: String, key: String) ->
-  IO(Listener & Result<&1, &1, U32 & String, Socket & String>):
+def tls_accept_alpn(
+  listener: Listener,
+  cert: String,
+  key: String
+) -> IO(Listener & Result<&1, &1, U32 & String, Socket & String>):
   tls_accept_raw(listener, cert, key, 2)
 
-def tls_accept_http1(listener: Listener, cert: String, key: String) ->
-  IO(Listener & Result<&1, &1, U32 & String, Socket>):
+def tls_accept_http1(
+  listener: Listener,
+  cert: String,
+  key: String
+) -> IO(Listener & Result<&1, &1, U32 & String, Socket>):
   do IO<Listener & Result<&1, &1, U32 & String, Socket>>:
     m : Listener & Result<&1, &1, U32 & String, Socket & String> <-
       tls_accept_raw(listener, cert, key, 3)
     tls_accept.without_alpn(m)
 
-def tls_accept(listener: Listener, cert: String, key: String) ->
-  IO(Listener & Result<&1, &1, U32 & String, Socket>):
+def tls_accept(
+  listener: Listener,
+  cert: String,
+  key: String
+) -> IO(Listener & Result<&1, &1, U32 & String, Socket>):
   do IO<Listener & Result<&1, &1, U32 & String, Socket>>:
     m : Listener & Result<&1, &1, U32 & String, Socket & String> <-
       tls_accept_raw(listener, cert, key, 1)

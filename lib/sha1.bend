@@ -81,7 +81,14 @@ def k_of(+idx: Nat) -> U32:
 
 # Round function by index (uses b, c, d).
 
-def f_of.go(is20: Bool, is40: Bool, is60: Bool, +b: U32, +c: U32, +d: U32) -> U32:
+def f_of.go(
+  is20: Bool,
+  is40: Bool,
+  is60: Bool,
+  +b: U32,
+  +c: U32,
+  +d: U32
+) -> U32:
   match is20 is40 is60:
     case True{} True{} True{}:
       ch(b, c, d)
@@ -211,7 +218,11 @@ def is_nil(bs: List<&2, U32>) -> Bool:
 
 # All blocks (fuel is the block count, structural).
 
-def blocks_go(fuel: Nat, +h: List<&2, U32>, +bs: List<&2, U32>) -> List<&2, U32>:
+def blocks_go(
+  fuel: Nat,
+  +h: List<&2, U32>,
+  +bs: List<&2, U32>
+) -> List<&2, U32>:
   match fuel:
     case 0n:
       h

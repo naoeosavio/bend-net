@@ -22,7 +22,13 @@ def has_dotdot(+p: String) -> Bool:
 def has_bad_start(+p: String) -> Bool:
   Bool.or(String.starts_with(p, "/"), String.starts_with(p, "\\"))
 
-def is_safe.go(empty: Bool, crlf: Bool, nul: Bool, dotdot: Bool, abs: Bool) -> Bool:
+def is_safe.go(
+  empty: Bool,
+  crlf: Bool,
+  nul: Bool,
+  dotdot: Bool,
+  abs: Bool
+) -> Bool:
   match empty:
     case True{}:
       False{}
@@ -78,7 +84,13 @@ def ctype_txt(is_txt: Bool, is_js: Bool, is_css: Bool, is_html: Bool) -> String:
     case False{}:
       ctype_js(is_js, is_css, is_html)
 
-def ctype_json(is_json: Bool, is_txt: Bool, is_js: Bool, is_css: Bool, is_html: Bool) -> String:
+def ctype_json(
+  is_json: Bool,
+  is_txt: Bool,
+  is_js: Bool,
+  is_css: Bool,
+  is_html: Bool
+) -> String:
   match is_json:
     case True{}:
       "application/json"
@@ -98,8 +110,9 @@ def TEXT_CAP() -> U32:
 # Bytes of the file at root ++ path, at most cap. 400 when is_safe
 # refuses the path, 404 when it is missing or unreadable, 413 when it
 # does not fit cap. The handle is closed on every one of those paths.
-def read_bytes.got(read: File & Result<&1, &1, U32 & String, List<&2, U32>>) ->
-  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+def read_bytes.got(
+  read: File & Result<&1, &1, U32 & String, List<&2, U32>>
+) -> IO(Result<&1, &1, U32 & String, List<&2, U32>>):
   (f, r) = read
   match r:
     case Fail{e}:
@@ -113,8 +126,11 @@ def read_bytes.got(read: File & Result<&1, &1, U32 & String, List<&2, U32>>) ->
 
 # The cap decision as its own def, so the match inspects a parameter and
 # never a computed value.
-def read_bytes.fit(f: File, n: U32, is_over: Bool) ->
-  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+def read_bytes.fit(
+  f: File,
+  n: U32,
+  is_over: Bool
+) -> IO(Result<&1, &1, U32 & String, List<&2, U32>>):
   match is_over:
     case True{}:
       do IO<Result<&1, &1, U32 & String, List<&2, U32>>>:
@@ -126,8 +142,10 @@ def read_bytes.fit(f: File, n: U32, is_over: Bool) ->
           File.read_bytes(f, n)
         read_bytes.got(read)
 
-def read_bytes.sized(sized: File & Result<&1, &1, U32 & String, U32>, +cap: U32) ->
-  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+def read_bytes.sized(
+  sized: File & Result<&1, &1, U32 & String, U32>,
+  +cap: U32
+) -> IO(Result<&1, &1, U32 & String, List<&2, U32>>):
   (f, r) = sized
   match r:
     case Fail{e}:
@@ -137,8 +155,10 @@ def read_bytes.sized(sized: File & Result<&1, &1, U32 & String, U32>, +cap: U32)
     case Done{+n}:
       read_bytes.fit(f, n, U32.is_gt(n, cap))
 
-def read_bytes.open(opened: Result<&1, &1, U32 & String, File>, cap: U32) ->
-  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+def read_bytes.open(
+  opened: Result<&1, &1, U32 & String, File>,
+  cap: U32
+) -> IO(Result<&1, &1, U32 & String, List<&2, U32>>):
   match opened:
     case Fail{e}:
       IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>,
@@ -148,8 +168,12 @@ def read_bytes.open(opened: Result<&1, &1, U32 & String, File>, cap: U32) ->
         sized : File & Result<&1, &1, U32 & String, U32> <- File.size(f)
         read_bytes.sized(sized, cap)
 
-def read_bytes.go(+root: String, +path: String, cap: U32, ok: Bool) ->
-  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+def read_bytes.go(
+  +root: String,
+  +path: String,
+  cap: U32,
+  ok: Bool
+) -> IO(Result<&1, &1, U32 & String, List<&2, U32>>):
   match ok:
     case True{}:
       do IO<Result<&1, &1, U32 & String, List<&2, U32>>>:
@@ -160,22 +184,28 @@ def read_bytes.go(+root: String, +path: String, cap: U32, ok: Bool) ->
       IO.pure(Result<&1, &1, U32 & String, List<&2, U32>>,
         Fail{(400, "bad path")})
 
-def read_bytes(+root: String, +path: String, cap: U32) ->
-  IO(Result<&1, &1, U32 & String, List<&2, U32>>):
+def read_bytes(
+  +root: String,
+  +path: String,
+  cap: U32
+) -> IO(Result<&1, &1, U32 & String, List<&2, U32>>):
   read_bytes.go(root, path, cap, is_safe(path))
 
 # safe_read: the same read as text, capped at TEXT_CAP. A file past the
 # cap is 413, not a truncated String.
-def safe_read.decoded(read: Result<&1, &1, U32 & String, List<&2, U32>>) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def safe_read.decoded(
+  read: Result<&1, &1, U32 & String, List<&2, U32>>
+) -> IO(Result<&1, &1, U32 & String, String>):
   match read:
     case Fail{(code, msg)}:
       IO.pure(Result<&1, &1, U32 & String, String>, Fail{(code, msg)})
     case Done{+bs}:
       IO.pure(Result<&1, &1, U32 & String, String>, Done{HTTP.x_utf8_decode(bs)})
 
-def safe_read(+root: String, +path: String) ->
-  IO(Result<&1, &1, U32 & String, String>):
+def safe_read(
+  +root: String,
+  +path: String
+) -> IO(Result<&1, &1, U32 & String, String>):
   do IO<Result<&1, &1, U32 & String, String>>:
     read : Result<&1, &1, U32 & String, List<&2, U32>> <-
       read_bytes(root, path, TEXT_CAP())

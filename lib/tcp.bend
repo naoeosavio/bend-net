@@ -27,23 +27,29 @@ def LISTEN_BACKLOG() -> U32:
 # Listener handle, so every server entry that takes one accepts it, and
 # fails the same way: the errno as the code and its message. Backlog 0
 # fails with EINVAL instead of asking the kernel for an unusable queue.
-def listen_backlog(port: U32, backlog: U32) ->
-  IO(Result<&1, &1, U32 & String, Listener>):
+def listen_backlog(
+  port: U32,
+  backlog: U32
+) -> IO(Result<&1, &1, U32 & String, Listener>):
   import "./effs/tcp_listen_backlog.c"
   import "./effs/tcp_listen_backlog.js"
 
 # Sends every byte of the list, handing the socket back. A value past
 # 255 fails with EINVAL before any byte leaves; a full socket (non-
 # blocking, so EAGAIN) parks until writable.
-def send_bytes(sock: Socket, data: List<&2, U32>) ->
-  IO(Socket & Result<&1, &1, U32 & String, Unit>):
+def send_bytes(
+  sock: Socket,
+  data: List<&2, U32>
+) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
   import "./effs/tcp_send_bytes.c"
   import "./effs/tcp_send_bytes.js"
 
 # Receives at most max bytes as a byte list, handing the socket back;
 # parks until the socket is readable.
-def recv_bytes(sock: Socket, max: U32) ->
-  IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
+def recv_bytes(
+  sock: Socket,
+  max: U32
+) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   import "./effs/tcp_recv_bytes.c"
   import "./effs/tcp_recv_bytes.js"
 
@@ -51,8 +57,10 @@ def recv_bytes(sock: Socket, max: U32) ->
 # The function does not accept a 1..3 byte tail.
 # Use send_bytes for a body with an exact byte size.
 # Deprecated with recv_packed: prefer recv_packedn.
-def send_packed(sock: Socket, data: List<&2, U32>) ->
-  IO(Socket & Result<&1, &1, U32 & String, Unit>):
+def send_packed(
+  sock: Socket,
+  data: List<&2, U32>
+) -> IO(Socket & Result<&1, &1, U32 & String, Unit>):
   import "./effs/tcp_send_packed.c"
   import "./effs/tcp_send_packed.js"
 
@@ -61,16 +69,20 @@ def send_packed(sock: Socket, data: List<&2, U32>) ->
 # A 1..3 byte tail stays in the first cell, right-aligned.
 # The function does not return the byte count.
 # Deprecated: use recv_packedn. It left-aligns the tail and returns the count.
-def recv_packed(sock: Socket, max: U32) ->
-  IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
+def recv_packed(
+  sock: Socket,
+  max: U32
+) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32>>):
   import "./effs/tcp_recv_packed.c"
   import "./effs/tcp_recv_packed.js"
 
 # Receives at most max bytes as packed words and the exact count.
 # The groups start at the first byte.
 # A 1..3 byte tail stays in the last word, left-aligned.
-def recv_packedn(sock: Socket, max: U32) ->
-  IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>):
+def recv_packedn(
+  sock: Socket,
+  max: U32
+) -> IO(Socket & Result<&1, &1, U32 & String, List<&2, U32> & U32>):
   import "./effs/tcp_recv_packedn.c"
   import "./effs/tcp_recv_packedn.js"
 
@@ -80,8 +92,10 @@ def recv_packedn(sock: Socket, max: U32) ->
 # client entries take host and socket separately). A resolve failure fails
 # with the DNS code (601-605) before any socket exists, so no handle can
 # leak. Mirror of httpx's plain.dial, without the facade.
-def dial.asked(port: U32, r: Result<&1, &1, U32 & String, String>) ->
-  IO(Result<&1, &1, U32 & String, Socket>):
+def dial.asked(
+  port: U32,
+  r: Result<&1, &1, U32 & String, String>
+) -> IO(Result<&1, &1, U32 & String, Socket>):
   match r:
     case Fail{e}:
       IO.pure(Result<&1, &1, U32 & String, Socket>, Fail{e})
